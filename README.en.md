@@ -38,7 +38,7 @@ The desktop app also accepts a local directory through **Settings → Plugins �
 
 ## Settings
 
-**Settings → Plugins → Installed plugins → dsh-window-keeper-mac** (the bundle's own configuration page):
+**Settings → Window memory** (from 0.3; it also appears on the bundle's page under Settings → Plugins → Installed plugins → dsh-window-keeper-mac):
 
 | Field | Meaning |
 | --- | --- |

@@ -38,7 +38,7 @@ dsh plugin --profile desktop add github:wphhyan/dsh-window-keeper-mac
 
 ## 设置
 
-**设置 → 插件 → 已安装插件 → dsh-window-keeper-mac**（插件自己的配置页）：
+**设置 → 窗口记忆**（0.3 起；同时也出现在「设置 → 插件 → 已安装插件 → dsh-window-keeper-mac」的插件详情页）：
 
 | 字段 | 含义 |
 | --- | --- |
@@ -90,7 +90,7 @@ npm test
 
 ## 环境要求
 
-- DSH 0.2.2-rc.1 ～ 0.3.x（0.3 起配置页位于「设置 → 插件 → 已安装插件」里的插件详情页）。
+- DSH 0.2.2-rc.1 ～ 0.3.x（0.3 起可从「设置 → 窗口记忆」直接打开，也在插件详情页里显示）。
 
 macOS 上的 DSH 桌面版 0.2.2-rc.1 或更新（`engines.dsh`）。只有本地开发才需要 Node 22+。
 

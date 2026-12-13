@@ -218,7 +218,17 @@ window.__ModuleLoader__.load({
           }
         } catch {}
 
-        // DSH 0.3 renders a bundle's own configuration on its page under
+        // DSH 0.3 lists every settings.section entry in the Settings sidebar.
+        // This is the closest replacement for the removed 0.2 tab.
+        const Section = () => h(PageView, { remote, t })
+        ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: 'window-keeper-mac',
+          order: 57,
+          label: () => t('title'),
+        }, Section))
+
+        // A bundle's own configuration also renders on its page under
         // Settings → Plugins → Installed plugins; the key is the bundle name.
         const BundleConfig = props => h(PageView, { remote, t, mode: props.view })
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
