@@ -12,10 +12,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { buildArchive, PRISTINE_MAIN, UNPATCHABLE_MAIN } from './synthetic-asar.mjs'
 import {
+  _tryRollbackFromBackup,
   detectDefaults,
   diagnosePatchability,
   installIntoArchive,
   isBaselineFor,
+  PatchError,
   patchSource,
   prepareBackup,
   revertFromBackup,
@@ -224,6 +226,40 @@ function createWindow() { new BrowserWindow({ width: 1280, height: 820 }); }
   withPlainFs(() => fs.writeFileSync(corrupt, badBuf))
   assert.throws(() => readAsarHeader(corrupt), /corrupt asar archive/)
   pass('asar validation & symlinks')
+
+  // 11. findElectronImport rejects substring false-positive BrowserWindowView; PatchError codes & _tryRollbackFromBackup
+  const falsePositiveImport = `import { BrowserWindowView } from "electron";
+function createWindow() { const window = new BrowserWindow({ width: 1280, height: 820 }); return window; }
+`
+  assert.deepEqual(diagnosePatchability(falsePositiveImport), { ok: false, missing: ['electronImport'] })
+
+  let caughtAlready = null
+  try {
+    installIntoArchive({ asarPath: twice.asar, tempDirectory: scratch })
+  } catch (err) {
+    caughtAlready = err
+  }
+  assert.ok(caughtAlready instanceof PatchError && caughtAlready.code === 'already_patched')
+
+  let caughtNoBackup = null
+  try {
+    revertFromBackup({ asarPath: applied.asar, backupPath: path.join(root, 'missing.bak') })
+  } catch (err) {
+    caughtNoBackup = err
+  }
+  assert.ok(caughtNoBackup instanceof PatchError && caughtNoBackup.code === 'no_backup')
+
+  // Simulate post-rename corruption and verify _tryRollbackFromBackup restores backup cleanly
+  const rollbackTarget = fixture(PRISTINE_MAIN, 'rollback-target')
+  prepareBackup({ asarPath: rollbackTarget.asar, backupPath: rollbackTarget.backup, version: '0.0.0', previousVersion: null })
+  withPlainFs(() => fs.writeFileSync(rollbackTarget.asar, Buffer.from('corrupted-bytes')))
+  assert.equal(_tryRollbackFromBackup(rollbackTarget.asar, rollbackTarget.backup), true)
+  assert.equal(
+    withPlainFs(() => fs.readFileSync(rollbackTarget.asar)).equals(withPlainFs(() => fs.readFileSync(rollbackTarget.backup))),
+    true,
+    '_tryRollbackFromBackup restores exact backup bytes',
+  )
+  pass('import token precision, PatchError codes & emergency rollback')
 
   console.log(`ok: ${checks} engine checks passed (${process.versions.electron === undefined ? 'node reader' : 'electron reader'})`)
 } finally {

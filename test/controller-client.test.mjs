@@ -1,0 +1,331 @@
+/**
+ * Behavior tests for `lib/controller.js` (host controller) and `client.js` (settings UI).
+ */
+
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import vm from 'node:vm'
+import { REPORT_FIELDS, createHostController } from '../lib/controller.js'
+import { PatchError } from '../lib/patch.js'
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'window-keeper-cc-test-'))
+let checks = 0
+function pass() { checks += 1 }
+
+function makeStateStore(initial = {}) {
+  let state = {
+    version: 1,
+    appliedAt: null,
+    appliedVersion: null,
+    asarSize: null,
+    asarMtimeMs: null,
+    backupPath: null,
+    backupVersion: null,
+    lastResult: null,
+    lastCheckedAt: null,
+    lastMessage: null,
+    lastMessageAt: null,
+    lastMessageState: null,
+    lastAction: null,
+    ...initial,
+  }
+  return {
+    readState: () => ({ ...state }),
+    writeState: patch => {
+      state = { ...state, ...patch }
+      return { ...state }
+    },
+  }
+}
+
+function baseReport(overrides = {}) {
+  return {
+    state: 'absent',
+    summary: '未启用：补丁尚未安装到当前应用版本。',
+    appVersion: '0.3.0-rc.1',
+    appPath: '/Applications/DeepSeek Harness.app',
+    regionCount: 0,
+    pendingRestart: false,
+    savedBounds: '暂无存档',
+    savedMaximized: '未知',
+    savedAt: '无',
+    lastRestore: '无',
+    backup: '官方备份 · 0.3.0-rc.1',
+    notes: 'main.js 指纹 abcdef123456…',
+    structured: {
+      state: 'absent',
+      appVersion: '0.3.0-rc.1',
+      pendingRestart: false,
+      covered: false,
+      appliedVersion: null,
+      regionCount: 0,
+      missingAnchorKeys: [],
+      saved: null,
+      lastRestore: null,
+      backup: { kind: 'current', version: '0.3.0-rc.1' },
+      mainHash: 'abcdef123456',
+    },
+    ...overrides,
+  }
+}
+
+try {
+  // 1. bundleGuard & strict REPORT_FIELDS on executeToolAction
+  const cfg1 = { appPath: '', autoReapply: false, reapplyNow: false, revertNow: false, status: '', details: '', statusData: '' }
+  const outsideController = createHostController({
+    execPath: '/usr/local/bin/node',
+    readConfig: k => cfg1[k],
+    writeConfig: async patch => { Object.assign(cfg1, patch); return true },
+    dataDir: path.join(root, 'outside'),
+    inspect: () => baseReport(),
+    stateOps: makeStateStore(),
+    resolveRealPath: p => p,
+  })
+  assert.match(outsideController.bundleGuard('/Applications/DeepSeek Harness.app'), /不在桌面应用包内/)
+
+  const insideController = createHostController({
+    execPath: '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness',
+    readConfig: k => cfg1[k],
+    writeConfig: async patch => { Object.assign(cfg1, patch); return true },
+    dataDir: path.join(root, 'inside'),
+    inspect: () => baseReport(),
+    stateOps: makeStateStore(),
+    resolveRealPath: p => p,
+  })
+  assert.equal(insideController.bundleGuard('/Applications/DeepSeek Harness.app'), undefined)
+  assert.match(insideController.bundleGuard('/Applications/Other Electron.app'), /只能操作运行中的桌面应用/)
+
+  const toolResult = await insideController.executeToolAction('status')
+  assert.deepEqual(Object.keys(toolResult).sort(), [...REPORT_FIELDS].sort(), 'tool output must strictly match REPORT_FIELDS')
+  assert.equal('structured' in toolResult, false, 'structured must not leak into tool output')
+  pass()
+
+  // 2. revertNow && reapplyNow simultaneous reset, plus busy -> pendingRefresh
+  const cfg2 = { appPath: '', autoReapply: false, reapplyNow: true, revertNow: true, status: '', details: '', statusData: '' }
+  const calls = []
+  const scheduledReasons = []
+  let slowInspectResolve
+  let inspectCount = 0
+  const controller2 = createHostController({
+    execPath: '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness',
+    readConfig: k => cfg2[k],
+    writeConfig: async patch => { Object.assign(cfg2, patch); return true },
+    scheduleRefresh: r => scheduledReasons.push(r),
+    dataDir: path.join(root, 'c2'),
+    inspect: () => {
+      inspectCount += 1
+      return baseReport({ state: 'enabled', regionCount: 1 })
+    },
+    stateOps: makeStateStore({ backupVersion: '0.3.0-rc.1' }),
+    patchOps: {
+      isBaselineFor: () => true,
+      prepareBackup: () => { calls.push('prepareBackup') },
+      installIntoArchive: () => { calls.push('installIntoArchive'); return { originalBytes: 100, patchedBytes: 200 } },
+      revertFromBackup: () => { calls.push('revertFromBackup') },
+    },
+    resolveRealPath: p => p,
+  })
+  await controller2.refresh('switch')
+  assert.deepEqual(calls, ['revertFromBackup'], 'revert wins and never immediately re-applies')
+  assert.equal(cfg2.revertNow, false)
+  assert.equal(cfg2.reapplyNow, false, 'both switches reset to false')
+
+  // Busy queue: refresh called while writeConfig is in flight schedules pendingReason instead of dropping
+  const cfg3 = { appPath: '', autoReapply: false, reapplyNow: false, revertNow: false, status: '', details: '', statusData: '' }
+  const controller3 = createHostController({
+    execPath: '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness',
+    readConfig: k => cfg3[k],
+    writeConfig: async patch => {
+      Object.assign(cfg3, patch)
+      await new Promise(resolve => { slowInspectResolve = resolve })
+      return true
+    },
+    scheduleRefresh: r => scheduledReasons.push(r),
+    dataDir: path.join(root, 'c3'),
+    inspect: () => baseReport(),
+    stateOps: makeStateStore(),
+    resolveRealPath: p => p,
+  })
+  const firstRefresh = controller3.refresh('activate')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  await controller3.refresh('switch')
+  slowInspectResolve()
+  await firstRefresh
+  assert.deepEqual(scheduledReasons, ['switch'], 'refresh while busy queues pendingReason')
+  pass()
+
+  // 3. refresh catch block resets active switches & clears statusData, plus PatchError code propagation
+  const cfg4 = {
+    appPath: '',
+    autoReapply: false,
+    reapplyNow: true,
+    revertNow: false,
+    status: 'old',
+    details: 'old',
+    statusData: '{"state":"enabled"}',
+  }
+  let retried = 0
+  const controller4 = createHostController({
+    execPath: '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness',
+    readConfig: k => cfg4[k],
+    writeConfig: async patch => { Object.assign(cfg4, patch); return true },
+    scheduleRetry: n => { retried = n },
+    dataDir: path.join(root, 'c4'),
+    inspect: () => { throw new Error('disk vanished') },
+    stateOps: makeStateStore(),
+    resolveRealPath: p => p,
+  })
+  await controller4.refresh('switch')
+  assert.equal(cfg4.reapplyNow, false, 'catch resets active reapplyNow')
+  assert.equal(cfg4.statusData, '', 'catch clears stale statusData')
+  assert.match(cfg4.status, /disk vanished/)
+  assert.equal(retried, 1)
+
+  const cfg5 = { appPath: '', autoReapply: false, reapplyNow: true, revertNow: false, status: '', details: '', statusData: '' }
+  const controller5 = createHostController({
+    execPath: '/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness',
+    readConfig: k => cfg5[k],
+    writeConfig: async patch => { Object.assign(cfg5, patch); return true },
+    dataDir: path.join(root, 'c5'),
+    inspect: () => baseReport({ state: 'absent' }),
+    stateOps: makeStateStore(),
+    patchOps: {
+      prepareBackup: () => {
+        throw new PatchError('磁盘空间不足：需要约 500 MB，该目录可用 100 MB', 'no_disk_space', { requiredMb: 500, availableMb: 100 })
+      },
+      installIntoArchive: () => {},
+      isBaselineFor: () => true,
+      revertFromBackup: () => {},
+    },
+    resolveRealPath: p => p,
+  })
+  await controller5.refresh('switch')
+  const parsed5 = JSON.parse(cfg5.statusData)
+  assert.equal(parsed5.action.code, 'apply_failed')
+  assert.equal(parsed5.action.params.errorCode, 'no_disk_space')
+  pass()
+
+  // 4. client.js VM harness: zh & en rendering, activeOp loading label, unpatchable/PatchError i18n, malformed fallback
+  let loadedModule = null
+  const clientCode = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+
+  function renderClient(localeKey, namespaceValue, activeOpState = null) {
+    let idx = 0
+    const states = [{ ns: 'window-keeper-mac', value: namespaceValue }, null, activeOpState]
+    const ReactStub = {
+      createElement(type, props, ...children) {
+        return { type, props: props ?? {}, children: children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false) }
+      },
+      useState(init) {
+        const currentIdx = idx
+        idx += 1
+        if (!(currentIdx in states)) states[currentIdx] = init
+        return [states[currentIdx], val => { states[currentIdx] = val }]
+      },
+      useRef(init) { return { current: init } },
+      useEffect() {},
+      useCallback(fn) { return fn },
+    }
+    const context = {
+      window: {
+        __ModuleLoader__: {
+          load(mod) { loadedModule = mod },
+        },
+      },
+    }
+    vm.runInNewContext(clientCode, context)
+    const factoryMod = loadedModule.factory(id => {
+      if (id === 'react') return ReactStub
+      throw new Error(`unexpected require: ${id}`)
+    })
+    const registeredSlots = []
+    const registeredLocales = {}
+    const ctxStub = {
+      remote: { settings: { describe: async () => ({ namespaces: [states[0]] }), update: async () => {} } },
+      get(service) {
+        if (service === 'locale') {
+          return {
+            register(ns, dict) { registeredLocales[ns] = dict },
+            bind(ns) { return key => registeredLocales[ns][localeKey][key] ?? key },
+          }
+        }
+        return undefined
+      },
+      slots: {
+        inject(_name, factory) { registeredSlots.push(factory()) },
+        register(meta, component) { return { meta, component } },
+      },
+    }
+    factoryMod.apply(ctxStub)
+    assert.equal(registeredSlots.length, 3, 'registers settings.section, plugins.bundle.config, and settings.plugins.tab')
+    const sectionComp = registeredSlots[0].component
+    const bundleComp = registeredSlots[1].component
+    idx = 0
+    const pageTree = sectionComp().type(sectionComp().props)
+    idx = 0
+    const summaryTree = bundleComp({ view: 'summary' }).type(bundleComp({ view: 'summary' }).props)
+    return { pageTree, summaryTree }
+  }
+
+  function collectText(node) {
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (!node || typeof node !== 'object') return ''
+    return (node.children ?? []).map(collectText).join(' | ')
+  }
+
+  function collectButtons(node, out = []) {
+    if (!node || typeof node !== 'object') return out
+    if (node.type === 'button') out.push(collectText(node))
+    for (const child of node.children ?? []) collectButtons(child, out)
+    return out
+  }
+
+  // English unpatchable + PatchError + activeOp === 'revert'
+  const enUnpatchable = renderClient('en', {
+    status: '中文兜底',
+    details: '中文详情',
+    statusData: JSON.stringify({
+      state: 'unpatchable',
+      appVersion: '0.4.0',
+      pendingRestart: false,
+      covered: false,
+      appliedVersion: null,
+      regionCount: 0,
+      missingAnchorKeys: ['createWindow', 'dimensions'],
+      saved: null,
+      lastRestore: null,
+      backup: { kind: 'none', version: null },
+      mainHash: '123456abcdef',
+      action: {
+        code: 'apply_failed',
+        params: {
+          error: '中文错误',
+          errorCode: 'no_disk_space',
+          errorParams: { requiredMb: 500, availableMb: 120 },
+        },
+      },
+      message: '中文消息',
+    }),
+  }, 'revert')
+  const enText = collectText(enUnpatchable.pageTree)
+  assert.match(enText, /Incompatible: main process structure does not match expected anchors\. \(0\.4\.0\) Patch failed: insufficient disk space \(need ~500 MB, 120 MB available\)/)
+  assert.equal(/[\u4e00-\u9fff]/.test(enText.split('Raw namespace values')[0]), false, 'zero Chinese characters leak into English UI')
+
+  const enButtons = collectButtons(enUnpatchable.pageTree)
+  assert.deepEqual(enButtons, ['Re-enable', 'Working…', 'Refresh'], 'only revert button shows Working… when activeOp=revert')
+
+  // Chinese enabled summary + malformed statusData fallback
+  const zhFallback = renderClient('zh', {
+    status: '兜底中文状态',
+    details: '兜底详情',
+    statusData: '{broken',
+  })
+  assert.equal(collectText(zhFallback.summaryTree), '兜底中文状态')
+  pass()
+
+  console.log(`ok: ${checks} controller/client checks passed`)
+} finally {
+  fs.rmSync(root, { recursive: true, force: true })
+}

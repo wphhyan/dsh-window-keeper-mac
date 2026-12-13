@@ -1,6 +1,6 @@
 {
   "name": "dsh-window-keeper-mac",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Restore the last DSH desktop window size on macOS, and re-apply the main-process patch after a DSH upgrade with one settings switch.",
   "type": "module",
   "license": "MIT",
@@ -56,6 +56,6 @@
     }
   },
   "scripts": {
-    "test": "node test/patch.test.mjs && node test/status-state.test.mjs"
+    "test": "node test/patch.test.mjs && node test/status-state.test.mjs && node test/region.test.mjs && node test/controller-client.test.mjs"
   }
 }
