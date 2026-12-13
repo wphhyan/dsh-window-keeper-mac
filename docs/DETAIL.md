@@ -38,7 +38,7 @@
 ## 安全性
 
 - 打补丁前先检查可用磁盘空间，并通过临时文件 + `fsync` + rename 原子保存官方备份 `app.asar.window-keeper.bak`；版本不一致时旧备份会被改名保留（自动清理更早的历史副本），绝不拿来覆盖新版本。
-- 写入走「同目录临时文件 → 校验 → rename」，中断或失败会清理临时文件，不会产生半个应用包。
+- 写入走「独立 Worker Thread → 同目录临时文件 → 校验 → rename」，重打包与 SHA-256 校验不阻塞 DSH 宿主事件循环，且每个 Worker 隔离 `process.noAsar`；中断或失败会清理临时文件，不会产生半个应用包。
 - 校验：`node --check` 语法、注入区恰好 1 处、除 `lib/main.js` 外所有条目逐字节一致。
 - 主进程代码与包名的解析结果按归档的 size+mtime 合并缓存，设置页频繁刷新时不会反复解析 6 MB header 与 `lib/main.js`。
 - **用 Electron 自己的 asar 读取器复验**：临时归档必须能被真实读取器打开并读出 `lib/main.js`、`package.json`、`preload-app.cjs`，否则中止安装；写入正式位置后还会再校验 SHA-256，若不一致立即尝试从备份自动还原。这条是硬性门槛：插件自己的解析器能读、但 Electron 读不了的包，会在启动时直接崩溃。

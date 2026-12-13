@@ -18,7 +18,7 @@ So this plugin does the only thing that works without system permissions: it kee
 
 - **Restore**: on every launch, the saved normal bounds and maximized flag are applied before the window is created, so there is no "small window first, then jumps" flash. Saves are debounced on move/resize/maximize and captured immediately on close and quit; macOS fullscreen never overwrites normal bounds, and the titlebar is verified to sit within a visible work area.
 - **Detect**: after a DSH upgrade replaces `app.asar`, the settings status line says the patch is gone (and from which version it disappeared).
-- **Re-apply**: in **Settings → Window memory**, click **Re-enable** (or toggle `reapplyNow`). The patch is rebuilt from the live `lib/main.js`, verified, installed, and the status says a restart is needed; you can also toggle **Auto re-apply after upgrade** (`autoReapply`) right on the page.
+- **Re-apply**: in **Settings → Window memory**, click **Re-enable** (or toggle `reapplyNow`). The patch is rebuilt from the live `lib/main.js` inside a dedicated Worker Thread (keeping the DSH host event loop responsive), verified, installed, and the status says a restart is needed; you can also toggle **Auto re-apply after upgrade** (`autoReapply`) right on the page. Top-level `width` and `height` inside `BrowserWindow` options are matched independently of property order.
 - **Localized UI**: status summaries, geometry details, and error messages follow DSH's active locale (Simplified Chinese / English).
 - **Verify**: the rebuilt archive is read back with **Electron's own asar reader** (not the plugin's parser), and after the rename its SHA-256 is compared with the staged file, rolling back automatically from backup if the post-rename digest ever mismatches.
 - **Revert**: `revertNow` (or **Restore official bundle**), or the `window_keeper` tool with `action: "revert"`, restores the pristine `app.asar` this plugin saved. Restores are refused when the backup no longer matches the running version.
@@ -87,7 +87,7 @@ See [docs/UPSTREAM-IPC.md](docs/UPSTREAM-IPC.md) for the desktop API this plugin
 npm test
 ```
 
-Exercises the patch engine and status/state checks on synthetic archives: deterministic patch output, byte-identical revert, tail-positioned `lib/main.js`, zero-slack archives (with and without `integrity`), backup rotation/pruning, regex and template-literal edge cases, `asar` bounds and symlink guards, plus state/status inspection. Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
+Exercises the patch engine, Worker Thread offloading, injected main-process behavior, host controller, localized UI, and status/state checks: deterministic patch output, order-independent `width`/`height` matching, tail-positioned `lib/main.js`, zero-slack archives (with and without `integrity`), backup rotation/pruning, regex and template-literal edge cases, `asar` bounds and symlink guards, Worker non-blocking execution, plus `state`/`status`/`region`/`controller` and `client` behavior suites. Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
 
 ## Requirements
 

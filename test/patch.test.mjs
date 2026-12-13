@@ -13,6 +13,7 @@ import path from 'node:path'
 import { buildArchive, PRISTINE_MAIN, UNPATCHABLE_MAIN } from './synthetic-asar.mjs'
 import {
   _tryRollbackFromBackup,
+  checkSyntax,
   detectDefaults,
   diagnosePatchability,
   installIntoArchive,
@@ -260,6 +261,51 @@ function createWindow() { const window = new BrowserWindow({ width: 1280, height
     '_tryRollbackFromBackup restores exact backup bytes',
   )
   pass('import token precision, PatchError codes & emergency rollback')
+
+  // 12. Independent top-level width/height matching (reversed order, intervening props, nested width/height)
+  const reversedNoComma = `import { BrowserWindow } from "electron";
+function createWindow() {
+	const window = new BrowserWindow({
+		height: 900,
+		show: false,
+		width: 1440
+	});
+	return window;
+}
+`
+  const gappedWithComments = `import { BrowserWindow } from "electron";
+function createWindow() {
+	const window = new BrowserWindow({
+		width: 1440, /* gap */
+		minWidth: 520,
+		height: 900,
+		show: true
+	});
+	return window;
+}
+`
+  const nestedWithDims = `import { BrowserWindow } from "electron";
+function createWindow() {
+	const window = new BrowserWindow({
+		webPreferences: { width: 100, height: 200 },
+		width: 1440,
+		minWidth: 520,
+		height: 900
+	});
+	return window;
+}
+`
+  for (const variant of [reversedNoComma, gappedWithComments, nestedWithDims]) {
+    assert.deepEqual(diagnosePatchability(variant), { ok: true, missing: [] })
+    assert.deepEqual(detectDefaults(variant), { width: '1440', height: '900' })
+    const out = patchSource(variant)
+    assert.equal(out.split(MARKER).length - 1, 1)
+    assert.deepEqual(detectDefaults(out), { width: '1440', height: '900' })
+    assert.equal(checkSyntax(out, scratch).ok, true, 'patched variant must pass syntax check')
+  }
+  const patchedNested = patchSource(nestedWithDims)
+  assert.equal(patchedNested.includes('webPreferences: { width: 100, height: 200 }'), true, 'nested dims stay untouched')
+  pass('independent width/height matching')
 
   console.log(`ok: ${checks} engine checks passed (${process.versions.electron === undefined ? 'node reader' : 'electron reader'})`)
 } finally {

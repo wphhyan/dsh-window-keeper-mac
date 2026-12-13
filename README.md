@@ -18,7 +18,7 @@ DSH 桌面壳创建主窗口时把几何写死、也从不记录，所以每次�
 
 - **恢复**：每次启动在创建窗口之前应用上次的普通窗口尺寸与最大化标记，不会先弹小窗再跳；移动/缩放/最大化去抖保存，关窗与退出立即落盘；全屏状态不覆盖正常尺寸，且校验标题栏位于可见工作区内。
 - **检测**：DSH 升级替换 `app.asar` 后，设置里的状态行会说明补丁已不在（以及上次是哪个版本）。
-- **重打**：在 **设置 → 窗口记忆** 打开 `reapplyNow`（或点击「重新启用」按钮），插件从当前 `lib/main.js` 重建补丁、校验、安装，并提示需要重启；也支持直接勾选「升级覆盖后自动重打补丁」（`autoReapply`）。
+- **重打**：在 **设置 → 窗口记忆** 打开 `reapplyNow`（或点击「重新启用」按钮），插件从当前 `lib/main.js` 重建补丁（在独立 Worker Thread 中异步执行、不阻塞桌面端主事件循环）、校验、安装，并提示需要重启；也支持直接勾选「升级覆盖后自动重打补丁」（`autoReapply`）。`BrowserWindow` 的 `width` 与 `height` 按顶层属性各自独立匹配，不受属性顺序影响。
 - **多语言界面**：设置页与错误提示支持简体中文与英文，随 DSH 语言自动切换。
 - **校验**：用 **Electron 自己的 asar 读取器**（不是本插件自己的解析器）复核临时归档；rename 之后再比对整包 SHA-256，写后不一致时尝试从备份自动回滚。
 - **还原**：`revertNow`（或「还原官方包」按钮），或工具 `window_keeper` 的 `action: "revert"`，把本插件保存的官方 `app.asar` 放回；备份与当前版本不匹配时拒绝还原。
@@ -87,7 +87,7 @@ Windows 上的同类插件用一个小辅助进程监视并调整窗口；macOS 
 npm test
 ```
 
-覆盖补丁引擎与状态/备份检查的完整单测：打补丁确定性、还原字节一致、`lib/main.js` 位于归档末尾、0-slack 归档（含/不含 `integrity`）、备份轮转与清理、正则/模板字面量边界、`asar` 越界与符号链接拦截，以及 `state` / `status` 状态机。执行 `ELECTRON_RUN_AS_NODE=1 <Electron 可执行文件> test/patch.test.mjs` 可额外走 Electron 自己的 asar 读取器。
+覆盖补丁引擎、Worker 异步重打包、主进程注入行为、宿主队列与双语 UI 的完整单测：打补丁确定性、独立 `width`/`height` 顺序匹配、`lib/main.js` 位于归档末尾、0-slack 归档（含/不含 `integrity`）、备份轮转与清理、正则/模板字面量边界、`asar` 越界与符号链接拦截、`Worker` 非阻塞与错误码透传、`state`/`status`/`region`/`controller` 与 `client` 测试。执行 `ELECTRON_RUN_AS_NODE=1 <Electron 可执行文件> test/patch.test.mjs` 可额外走 Electron 自己的 asar 读取器。
 
 ## 环境要求
 
