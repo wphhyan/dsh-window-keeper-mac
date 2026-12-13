@@ -114,10 +114,10 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Window memory page inside Settings → Plugins.
-     * @param {object} props - slot props plus the lazy remote resolver.
+     * Window memory page inside Settings → Plugins → Installed plugins → this bundle.
+     * @param {object} props - slot props plus the lazy remote resolver and the page view mode.
      */
-    function PageView({ remote, t }) {
+    function PageView({ remote, t, mode = 'page' }) {
       const [view, setView] = useState(null)
       const [error, setError] = useState(null)
       const [busy, setBusy] = useState(false)
@@ -159,6 +159,11 @@ window.__ModuleLoader__.load({
       const status = typeof values.status === 'string' ? values.status : ''
       const details = typeof values.details === 'string' ? values.details : ''
       const styleFor = base => (busy ? { ...base, ...styles.busy } : base)
+
+      // The plugin page asks for a one-liner before rendering the full form.
+      if (mode === 'summary') {
+        return h('span', { style: styles.detail }, status === '' ? t('empty') : status)
+      }
 
       return h('div', { style: styles.wrap },
         h('div', { style: styles.card },
@@ -213,6 +218,15 @@ window.__ModuleLoader__.load({
           }
         } catch {}
 
+        // DSH 0.3 renders a bundle's own configuration on its page under
+        // Settings → Plugins → Installed plugins; the key is the bundle name.
+        const BundleConfig = props => h(PageView, { remote, t, mode: props.view })
+        ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+          name: 'plugins.bundle.config',
+          key: 'dsh-window-keeper-mac',
+        }, BundleConfig))
+
+        // DSH 0.2 kept the same UI in its own tab beside Settings → Plugins.
         const Page = () => h(PageView, { remote, t })
         ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
           name: 'settings.plugins.tab',

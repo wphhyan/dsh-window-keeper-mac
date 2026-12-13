@@ -38,7 +38,7 @@ The desktop app also accepts a local directory through **Settings → Plugins �
 
 ## Settings
 
-**Settings → Plugins → Window memory** (a tab of its own, plus the automatic config form):
+**Settings → Plugins → Installed plugins → dsh-window-keeper-mac** (the bundle's own configuration page):
 
 | Field | Meaning |
 | --- | --- |
@@ -89,6 +89,8 @@ npm test
 Four checks on synthetic archives: deterministic patch output, byte-identical revert, refusal without the expected anchors, and refusal when a patch is already present. Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
 
 ## Requirements
+
+- DSH 0.2.2-rc.1 through 0.3.x (from 0.3 the configuration page lives on the bundle's detail page under Settings → Plugins → Installed plugins).
 
 DSH Desktop for macOS, 0.2.2-rc.1 or newer (`engines.dsh`). Node 22+ is only needed for local development.
 

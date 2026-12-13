@@ -1,6 +1,6 @@
 {
   "name": "dsh-window-keeper-mac",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Restore the last DSH desktop window size on macOS, and re-apply the main-process patch after a DSH upgrade with one settings switch.",
   "type": "module",
   "license": "MIT",
@@ -23,7 +23,7 @@
     "electron"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.1 <0.3.0"
+    "dsh": ">=0.2.2-rc.1 <0.4.0"
   },
   "peerDependencies": {
     "@deepseek-ai/schemastery": ">=3.18.0"
@@ -49,7 +49,11 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "platform": "web"
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
     }
   },
   "scripts": {
