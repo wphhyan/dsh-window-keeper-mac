@@ -13,6 +13,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { backupVersionFor, inspectWindowKeeper } from './lib/status.js'
 import {
+  BACKUP_SUFFIX,
   PatchError,
   installIntoArchive,
   isBaselineFor,
@@ -60,9 +61,9 @@ export const Config = z.object({
     .description('只读（由插件写回，手改会被下一次刷新覆盖）：最近一次检查或操作的结果。'),
   details: z.string().default('').volatile()
     .description('只读（由插件写回，手改会被下一次刷新覆盖）：存档尺寸、最近一次恢复时间与可回滚备份。'),
+  statusData: z.string().default('').volatile()
+    .description('只读（由插件写回）：结构化状态数据，供设置页按界面语言渲染。'),
 })
-
-const BACKUP_SUFFIX = '.window-keeper.bak'
 
 /** One report field list shared by the tool schema and the renderer. */
 const REPORT_FIELDS = [
@@ -137,10 +138,20 @@ export function apply(ctx, config) {
     if (resolved !== ownBundle) return `拒绝：只能操作运行中的桌面应用（${ownBundle}）`
     return undefined
   }
+
   /** How long one operation's outcome stays in the status line. */
   const MESSAGE_TTL_MS = 10 * 60 * 1000
   let busy = false
+  let pendingReason
   let timer
+  let opQueue = Promise.resolve()
+
+  /** Serialize every refresh and tool operation on one async chain. */
+  const serialized = work => {
+    const next = opQueue.then(work, work)
+    opQueue = next.catch(() => {})
+    return next
+  }
 
   /** The HMR service serializes module and configuration replacement. */
   const hmr = () => {
@@ -177,6 +188,10 @@ export function apply(ctx, config) {
     } catch {}
   }
 
+  const persistState = patch => writeState(patch, {
+    onError: error => trace(`state write failed: ${error?.message ?? String(error)}`),
+  })
+
   /** @param {string} field @returns {unknown} live value of an ordinary or volatile field. */
   const read = field => {
     const value = config?.[field]
@@ -209,7 +224,7 @@ export function apply(ctx, config) {
     const version = backupVersionFor(backupPath, current.appVersion)
     if (version === undefined) return { adopted: false }
     if (!isBaselineFor(backupPath, asarPath)) return { adopted: false }
-    writeState({ backupPath, backupVersion: version, lastResult: 'adopted' })
+    persistState({ backupPath, backupVersion: version, lastResult: 'adopted' })
     trace(`adopted existing patch: ${version}`)
     return { adopted: true, version }
   }
@@ -236,11 +251,17 @@ export function apply(ctx, config) {
   /**
    * Apply the main-process patch to the live application bundle.
    * @param {string} reason - what asked for the patch.
-   * @returns {{ ok: boolean, message: string }} outcome.
+   * @returns {{ ok: boolean, message: string, action: { code: string, params?: object } }} outcome.
    */
   const patchNow = reason => {
     const current = report()
-    if (current.appPath === '') return { ok: false, message: '未找到桌面应用包，无法打补丁' }
+    if (current.appPath === '') {
+      return {
+        ok: false,
+        message: '未找到桌面应用包，无法打补丁',
+        action: { code: 'apply_not_found' },
+      }
+    }
     if (current.state === 'enabled') {
       const adoption = adoptExistingPatch(current)
       return {
@@ -248,13 +269,27 @@ export function apply(ctx, config) {
         message: adoption.adopted
           ? `补丁已在位（${current.appVersion}），已接管现有备份信息`
           : `补丁已在位（${current.appVersion}），无需重打`,
+        action: {
+          code: adoption.adopted ? 'apply_already_adopted' : 'apply_already',
+          params: { version: current.appVersion },
+        },
       }
     }
     if (current.state === 'unpatchable') {
-      return { ok: false, message: `无法适配：${current.notes}` }
+      return {
+        ok: false,
+        message: `无法适配：${current.notes}`,
+        action: { code: 'apply_unpatchable', params: { notes: current.notes } },
+      }
     }
     const refusal = bundleGuard(current.appPath)
-    if (refusal !== undefined) return { ok: false, message: refusal }
+    if (refusal !== undefined) {
+      return {
+        ok: false,
+        message: refusal,
+        action: { code: ownBundle === undefined ? 'guard_outside_bundle' : 'guard_wrong_bundle', params: { bundle: ownBundle ?? '' } },
+      }
+    }
     const asarPath = path.join(current.appPath, 'Contents', 'Resources', 'app.asar')
     const backupPath = `${asarPath}${BACKUP_SUFFIX}`
     const state = readState()
@@ -265,12 +300,12 @@ export function apply(ctx, config) {
         version: current.appVersion,
         previousVersion: state.backupVersion,
       })
-      const sizes = installIntoArchive({ asarPath, tempDirectory: scratch })
+      const sizes = installIntoArchive({ asarPath, backupPath, tempDirectory: scratch })
       // installIntoArchive already proved the staged archive readable by
       // Electron and byte-identical after the rename; Electron caches archives
       // by path, so re-reading the live path here would answer for older bytes.
       const header = readAsarHeader(asarPath)
-      writeState({
+      persistState({
         appliedAt: new Date().toISOString(),
         appliedVersion: current.appVersion,
         asarSize: header.fileSize,
@@ -281,24 +316,46 @@ export function apply(ctx, config) {
       return {
         ok: true,
         message: `已为 ${current.appVersion} 打补丁（main.js ${sizes.originalBytes}→${sizes.patchedBytes} 字节），⌘Q 重启后生效`,
+        action: {
+          code: 'apply_ok',
+          params: { version: current.appVersion, originalBytes: sizes.originalBytes, patchedBytes: sizes.patchedBytes },
+        },
       }
     } catch (error) {
       const message = error instanceof PatchError ? error.message : `打补丁失败：${error?.message ?? String(error)}`
-      writeState({ lastResult: `apply-failed:${reason}` })
-      return { ok: false, message }
+      persistState({ lastResult: `apply-failed:${reason}` })
+      return {
+        ok: false,
+        message,
+        action: { code: 'apply_failed', params: { error: message } },
+      }
     }
   }
 
   /**
    * Restore the pristine archive this plugin saved.
-   * @returns {{ ok: boolean, message: string }} outcome.
+   * @returns {{ ok: boolean, message: string, action: { code: string, params?: object } }} outcome.
    */
   const revertPatch = () => {
     const current = report()
-    if (current.appPath === '') return { ok: false, message: '未找到桌面应用包' }
-    if (current.state === 'absent') return { ok: true, message: '当前就是官方版本，没有需要还原的补丁' }
+    if (current.appPath === '') {
+      return { ok: false, message: '未找到桌面应用包', action: { code: 'revert_not_found' } }
+    }
+    if (current.state === 'absent') {
+      return {
+        ok: true,
+        message: '当前就是官方版本，没有需要还原的补丁',
+        action: { code: 'revert_already_official' },
+      }
+    }
     const refusal = bundleGuard(current.appPath)
-    if (refusal !== undefined) return { ok: false, message: refusal }
+    if (refusal !== undefined) {
+      return {
+        ok: false,
+        message: refusal,
+        action: { code: ownBundle === undefined ? 'guard_outside_bundle' : 'guard_wrong_bundle', params: { bundle: ownBundle ?? '' } },
+      }
+    }
     const asarPath = path.join(current.appPath, 'Contents', 'Resources', 'app.asar')
     const state = readState()
     const backupPath = state.backupPath ?? `${asarPath}${BACKUP_SUFFIX}`
@@ -307,82 +364,57 @@ export function apply(ctx, config) {
       backupVersion = adoptExistingPatch(current).version ?? backupVersion
     }
     if (backupVersion !== current.appVersion) {
-      return { ok: false, message: `备份属于 ${backupVersion ?? '未知版本'}，与当前 ${current.appVersion} 不一致，拒绝还原` }
+      return {
+        ok: false,
+        message: `备份属于 ${backupVersion ?? '未知版本'}，与当前 ${current.appVersion} 不一致，拒绝还原`,
+        action: {
+          code: 'revert_version_mismatch',
+          params: { backupVersion: backupVersion ?? null, appVersion: current.appVersion },
+        },
+      }
     }
     if (!isBaselineFor(backupPath, asarPath)) {
-      return { ok: false, message: '备份与当前应用包的其他条目不一致，拒绝还原' }
+      return {
+        ok: false,
+        message: '备份与当前应用包的其他条目不一致，拒绝还原',
+        action: { code: 'revert_baseline_mismatch' },
+      }
     }
     try {
       revertFromBackup({ asarPath, backupPath, tempDirectory: scratch })
-      writeState({ appliedAt: null, appliedVersion: null, lastResult: 'reverted', lastMessage: '已还原官方应用包', lastMessageAt: new Date().toISOString() })
-      return { ok: true, message: `已还原官方 ${current.appVersion} 的 app.asar，⌘Q 重启后窗口恢复默认行为` }
+      persistState({ appliedAt: null, appliedVersion: null, asarSize: null, lastResult: 'reverted' })
+      return {
+        ok: true,
+        message: `已还原官方 ${current.appVersion} 的 app.asar，⌘Q 重启后窗口恢复默认行为`,
+        action: { code: 'revert_ok', params: { version: current.appVersion } },
+      }
     } catch (error) {
       const message = error instanceof PatchError ? error.message : `还原失败：${error?.message ?? String(error)}`
-      return { ok: false, message }
+      return {
+        ok: false,
+        message,
+        action: { code: 'revert_failed', params: { error: message } },
+      }
     }
   }
 
   /**
-   * Recompute the status line and act on the switch.
-   * @param {string} reason - trigger that woke this pass.
-   * @returns {Promise<void>} completion.
+   * Resolve the still-valid operation message and structured action for `current.state`.
+   * @param {object} current - fresh report.
+   * @param {string} message - explicit message from this pass, or empty string.
+   * @param {object | null} [action] - explicit structured action from this pass.
+   * @returns {{ message: string, action: object | null }} active message and action.
    */
-  const refresh = async (reason, attempt = 0) => {
-    if (busy) return
-    busy = true
-    try {
-      let current = report()
-      if (current.state === 'enabled') adoptExistingPatch(current)
-      if (reason === 'activate') {
-        // An operation message belongs to the session that ran it; a fresh
-        // activation starts with a clean status line.
-        writeState({ lastMessage: null, lastMessageAt: null, lastMessageState: null })
-      }
-      const switchOn = read('reapplyNow') === true
-      const revertOn = read('revertNow') === true
-      trace(`refresh(${reason}) state=${current.state} switch=${switchOn} revert=${revertOn} auto=${read('autoReapply') === true}`)
-      if (revertOn) {
-        const outcome = revertPatch()
-        current = report()
-        remember(outcome.message, current.state)
-        await persist({
-          status: line(current, outcome.message),
-          details: detailLine(current),
-          revertNow: false,
-        }, attempt)
-        return
-      }
-      if (switchOn) {
-        const outcome = patchNow('switch')
-        current = report()
-        remember(outcome.message, current.state)
-        await persist({
-          status: line(current, outcome.message),
-          details: detailLine(current),
-          reapplyNow: false,
-        }, attempt)
-        return
-      }
-      if (current.state === 'absent' && read('autoReapply') === true) {
-        const outcome = patchNow('auto')
-        current = report()
-        remember(outcome.message, current.state)
-        await persist({ status: line(current, outcome.message), details: detailLine(current) }, attempt)
-        return
-      }
-      const patch = {}
-      const nextStatus = line(current, '')
-      const nextDetails = detailLine(current)
-      if (read('status') !== nextStatus) patch.status = nextStatus
-      if (read('details') !== nextDetails) patch.details = nextDetails
-      if (Object.keys(patch).length > 0) await persist(patch, attempt)
-    } catch (error) {
-      trace(`refresh(${reason}) failed: ${error?.stack ?? String(error)}`)
-      await writeConfig({ status: `窗口记忆检查失败：${error?.message ?? String(error)}` })
-      scheduleRetry(attempt + 1)
-    } finally {
-      busy = false
+  const resolveOutcome = (current, message, action = null) => {
+    if (message !== '') return { message, action }
+    const stored = readState()
+    const at = typeof stored.lastMessageAt === 'string' ? Date.parse(stored.lastMessageAt) : Number.NaN
+    if (typeof stored.lastMessage === 'string' && stored.lastMessage !== ''
+      && stored.lastMessageState === current.state
+      && Number.isFinite(at) && Date.now() - at < MESSAGE_TTL_MS) {
+      return { message: stored.lastMessage, action: stored.lastAction ?? null }
     }
+    return { message: '', action: null }
   }
 
   /**
@@ -395,16 +427,7 @@ export function apply(ctx, config) {
     const geometry = current.state === 'enabled' && current.savedBounds !== '暂无存档'
       ? `，存档 ${current.savedBounds.split(' @')[0]}`
       : ''
-    let tail = message
-    if (tail === '') {
-      const stored = readState()
-      const at = typeof stored.lastMessageAt === 'string' ? Date.parse(stored.lastMessageAt) : Number.NaN
-      if (typeof stored.lastMessage === 'string' && stored.lastMessage !== ''
-        && stored.lastMessageState === current.state
-        && Number.isFinite(at) && Date.now() - at < MESSAGE_TTL_MS) {
-        tail = stored.lastMessage
-      }
-    }
+    const tail = resolveOutcome(current, message).message
     const text = `${head}${geometry}${tail === '' ? '' : ` ${tail}`}`
     return text.length <= 240 ? text : `${text.slice(0, 239)}…`
   }
@@ -425,12 +448,34 @@ export function apply(ctx, config) {
   }
 
   /**
+   * Build the JSON payload consumed by the client UI for locale-aware rendering.
+   * @param {object} current - fresh report.
+   * @param {string} message - explicit operation message, or empty string.
+   * @param {object | null} [action] - explicit structured action.
+   * @returns {string} serialized JSON payload.
+   */
+  const buildStatusData = (current, message, action = null) => {
+    const resolved = resolveOutcome(current, message, action)
+    return JSON.stringify({
+      ...current.structured,
+      action: resolved.action,
+      message: resolved.message,
+    })
+  }
+
+  /**
    * Keep one operation's outcome visible after the triggering refresh ends.
    * @param {string} message - human-readable result.
    * @param {string} state - report state the message describes.
+   * @param {object | null} [action] - structured action payload.
    */
-  const remember = (message, state) => {
-    writeState({ lastMessage: message, lastMessageAt: new Date().toISOString(), lastMessageState: state })
+  const remember = (message, state, action = null) => {
+    persistState({
+      lastMessage: message,
+      lastMessageAt: new Date().toISOString(),
+      lastMessageState: state,
+      lastAction: action,
+    })
   }
 
   /**
@@ -458,6 +503,89 @@ export function apply(ctx, config) {
     const written = await writeConfig(patch)
     if (!written) scheduleRetry(attempt + 1)
     return written
+  }
+
+  /**
+   * Recompute the status line and act on the switch.
+   * @param {string} reason - trigger that woke this pass.
+   * @param {number} [attempt] - retry counter.
+   * @returns {Promise<void>} completion.
+   */
+  const refresh = async (reason, attempt = 0) => {
+    if (busy) {
+      pendingReason = reason
+      return
+    }
+    busy = true
+    try {
+      await serialized(async () => {
+        let current = report()
+        if (current.state === 'enabled') adoptExistingPatch(current)
+        if (reason === 'activate') {
+          // An operation message belongs to the session that ran it; a fresh
+          // activation starts with a clean status line.
+          persistState({ lastMessage: null, lastMessageAt: null, lastMessageState: null, lastAction: null })
+        }
+        const switchOn = read('reapplyNow') === true
+        const revertOn = read('revertNow') === true
+        trace(`refresh(${reason}) state=${current.state} switch=${switchOn} revert=${revertOn} auto=${read('autoReapply') === true}`)
+        if (revertOn) {
+          const outcome = revertPatch()
+          current = report()
+          remember(outcome.message, current.state, outcome.action)
+          await persist({
+            status: line(current, outcome.message),
+            details: detailLine(current),
+            statusData: buildStatusData(current, outcome.message, outcome.action),
+            revertNow: false,
+            ...(switchOn ? { reapplyNow: false } : {}),
+          }, attempt)
+          return
+        }
+        if (switchOn) {
+          const outcome = patchNow('switch')
+          current = report()
+          remember(outcome.message, current.state, outcome.action)
+          await persist({
+            status: line(current, outcome.message),
+            details: detailLine(current),
+            statusData: buildStatusData(current, outcome.message, outcome.action),
+            reapplyNow: false,
+          }, attempt)
+          return
+        }
+        if (current.state === 'absent' && read('autoReapply') === true) {
+          const outcome = patchNow('auto')
+          current = report()
+          remember(outcome.message, current.state, outcome.action)
+          await persist({
+            status: line(current, outcome.message),
+            details: detailLine(current),
+            statusData: buildStatusData(current, outcome.message, outcome.action),
+          }, attempt)
+          return
+        }
+        const patch = {}
+        const nextStatus = line(current, '')
+        const nextDetails = detailLine(current)
+        const nextStatusData = buildStatusData(current, '')
+        if (read('status') !== nextStatus) patch.status = nextStatus
+        if (read('details') !== nextDetails) patch.details = nextDetails
+        if (read('statusData') !== nextStatusData) patch.statusData = nextStatusData
+        if (Object.keys(patch).length > 0) await persist(patch, attempt)
+      })
+    } catch (error) {
+      trace(`refresh(${reason}) failed: ${error?.stack ?? String(error)}`)
+      await writeConfig({ status: `窗口记忆检查失败：${error?.message ?? String(error)}` })
+      scheduleRetry(attempt + 1)
+    } finally {
+      busy = false
+      if (pendingReason !== undefined) {
+        const next = pendingReason
+        pendingReason = undefined
+        schedule(next)
+      }
+    }
   }
 
   const schedule = reason => {
@@ -528,13 +656,24 @@ export function apply(ctx, config) {
     async execute(args, exec) {
       exec.signal?.throwIfAborted()
       const requested = typeof args?.action === 'string' ? args.action : 'status'
-      let message = ''
-      if (requested === 'apply') message = patchNow('tool').message
-      else if (requested === 'revert') message = revertPatch().message
-      const current = report()
-      if (message !== '') remember(message, current.state)
-      if (requested !== 'status') await writeConfig({ status: line(current, message), details: detailLine(current) })
-      return { ...current, action: requested, message }
+      return serialized(async () => {
+        exec.signal?.throwIfAborted()
+        let outcome = null
+        if (requested === 'apply') outcome = patchNow('tool')
+        else if (requested === 'revert') outcome = revertPatch()
+        const current = report()
+        const message = outcome?.message ?? ''
+        if (outcome !== null && message !== '') remember(message, current.state, outcome.action)
+        if (requested !== 'status') {
+          await writeConfig({
+            status: line(current, message),
+            details: detailLine(current),
+            statusData: buildStatusData(current, message, outcome?.action ?? null),
+          })
+        }
+        const { structured: _ignored, ...publicReport } = current
+        return { ...publicReport, action: requested, message }
+      })
     },
   }
 

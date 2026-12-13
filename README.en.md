@@ -16,11 +16,12 @@ So this plugin does the only thing that works without system permissions: it kee
 
 ## What it does
 
-- **Restore**: on every launch, the saved normal bounds and maximized flag are applied before the window is created, so there is no "small window first, then jumps" flash. Saves are debounced on move/resize/maximize, and captured immediately on close and quit.
+- **Restore**: on every launch, the saved normal bounds and maximized flag are applied before the window is created, so there is no "small window first, then jumps" flash. Saves are debounced on move/resize/maximize and captured immediately on close and quit; macOS fullscreen never overwrites normal bounds, and the titlebar is verified to sit within a visible work area.
 - **Detect**: after a DSH upgrade replaces `app.asar`, the settings status line says the patch is gone (and from which version it disappeared).
-- **Re-apply**: turn on `reapplyNow` in Settings → Plugins → Window memory. The patch is rebuilt from the live `lib/main.js`, verified, installed, and the status says a restart is needed.
-- **Verify**: the rebuilt archive is read back with **Electron's own asar reader** (not the plugin's parser), and after the rename its SHA-256 is compared with the staged file.
-- **Revert**: `revertNow`, or the `window_keeper` tool with `action: "revert"`, restores the pristine `app.asar` this plugin saved. Restores are refused when the backup no longer matches the running version.
+- **Re-apply**: in **Settings → Window memory**, click **Re-enable** (or toggle `reapplyNow`). The patch is rebuilt from the live `lib/main.js`, verified, installed, and the status says a restart is needed; you can also toggle **Auto re-apply after upgrade** (`autoReapply`) right on the page.
+- **Localized UI**: status summaries, geometry details, and error messages follow DSH's active locale (Simplified Chinese / English).
+- **Verify**: the rebuilt archive is read back with **Electron's own asar reader** (not the plugin's parser), and after the rename its SHA-256 is compared with the staged file, rolling back automatically from backup if the post-rename digest ever mismatches.
+- **Revert**: `revertNow` (or **Restore official bundle**), or the `window_keeper` tool with `action: "revert"`, restores the pristine `app.asar` this plugin saved. Restores are refused when the backup no longer matches the running version.
 
 ## Install
 
@@ -38,13 +39,13 @@ The desktop app also accepts a local directory through **Settings → Plugins �
 
 ## Settings
 
-**Settings → Window memory** (from 0.3; it also appears on the bundle's page under Settings → Plugins → Installed plugins → dsh-window-keeper-mac):
+**Settings → Window memory** (from 0.3; it also appears on the bundle's page under **Settings → Plugins → Installed plugins → dsh-window-keeper-mac**, and under **Settings → Plugins → Window memory** on 0.2):
 
 | Field | Meaning |
 | --- | --- |
 | `reapplyNow` | Re-enable switch. Applies the patch immediately; resets itself afterwards and writes the outcome to `status`. |
 | `revertNow` | Restore switch. Restores the saved pristine `app.asar`; resets itself. |
-| `autoReapply` | Off by default. When on, a launch that finds the patch missing re-applies it automatically (a restart is still needed). |
+| `autoReapply` | Off by default; can be toggled directly in the UI. When on, a launch that finds the patch missing re-applies it automatically (a restart is still needed). |
 | `status` / `details` | Read-only outcome line and geometry summary (saved bounds, last restore, backup). |
 | `appPath` | Bundle path; empty means autodetect from the running executable. |
 
@@ -54,9 +55,9 @@ The `window_keeper` tool offers the same operations to the agent: `status`, `app
 
 - It writes **only** `Contents/Resources/app.asar`, and only when you turn a switch on, or when `autoReapply` is on and the patch is missing.
 - **Only the bundle this app currently runs from can be patched**: an `appPath` pointing at another Electron app is refused, so the plugin cannot modify a different installation.
-- Before the first install it copies the current archive to `app.asar.window-keeper.bak`. A backup from another version is never used to overwrite a newer build.
-- The write goes to a sibling staging archive, is verified, and is then renamed into place atomically. A crash leaves at most a stray staging file.
-- Verified on install: `node --check` syntax, exactly one patch region, every other archive entry byte-identical, payload base unchanged, Electron's reader opens the staged archive, and the post-rename SHA-256 matches.
+- Before the first install it checks for roughly 2× archive free space and atomically writes `app.asar.window-keeper.bak` (`fsync` + rename). A backup from another version is never used to overwrite a newer build.
+- The write goes to a sibling staging archive, is verified, and is then renamed into place atomically. Staging files are cleaned up on failure, and a post-rename digest mismatch automatically attempts rollback from the backup.
+- Verified on install: `node --check` syntax, exactly one patch region, every other archive entry byte-identical, Electron's reader opens the staged archive, and the post-rename SHA-256 matches.
 - Rollback at any time:
 
   ```sh
@@ -86,13 +87,11 @@ See [docs/UPSTREAM-IPC.md](docs/UPSTREAM-IPC.md) for the desktop API this plugin
 npm test
 ```
 
-Four checks on synthetic archives: deterministic patch output, byte-identical revert, refusal without the expected anchors, and refusal when a patch is already present. Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
+Exercises the patch engine and status/state checks on synthetic archives: deterministic patch output, byte-identical revert, tail-positioned `lib/main.js`, zero-slack archives (with and without `integrity`), backup rotation/pruning, regex and template-literal edge cases, `asar` bounds and symlink guards, plus state/status inspection. Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
 
 ## Requirements
 
-- DSH 0.2.2-rc.1 through 0.3.x (from 0.3 the configuration page lives on the bundle's detail page under Settings → Plugins → Installed plugins).
-
-DSH Desktop for macOS, 0.2.2-rc.1 or newer (`engines.dsh`). Node 22+ is only needed for local development.
+- DSH Desktop for macOS, `0.2.2-rc.1` through `0.3.x` (`engines.dsh`; from 0.3 the page appears in **Settings → Window memory** as well as the plugin detail page). Node 22+ is only needed for local development and tests.
 
 ## License
 

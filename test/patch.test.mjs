@@ -11,8 +11,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { buildArchive, PRISTINE_MAIN, UNPATCHABLE_MAIN } from './synthetic-asar.mjs'
-import { installIntoArchive, patchSource, prepareBackup, revertFromBackup } from '../lib/patch.js'
-import { readAsarEntry, withPlainFs } from '../lib/asar.js'
+import {
+  detectDefaults,
+  diagnosePatchability,
+  installIntoArchive,
+  isBaselineFor,
+  patchSource,
+  prepareBackup,
+  revertFromBackup,
+} from '../lib/patch.js'
+import { findEntry, readAsarEntry, readAsarHeader, withPlainFs } from '../lib/asar.js'
 import { backupVersionFor } from '../lib/status.js'
 import { MARKER } from '../lib/region.js'
 
@@ -25,17 +33,25 @@ const packageJson = JSON.stringify({ name: '@test/fixture', version: '0.0.0' })
  * Aim the engine at one freshly built archive.
  * @param {string} mainSource - `lib/main.js` contents.
  * @param {string} name - archive base name.
+ * @param {object} [options] - archive layout options + optional file map override.
  * @returns {{ asar: string, backup: string, pristineMain: string }} fixture paths.
  */
-function fixture(mainSource, name) {
+function fixture(mainSource, name, options = {}) {
   const asar = path.join(root, `${name}.asar`)
   const backup = `${asar}.window-keeper.bak`
-  buildArchive(asar, {
+  const files = options.files ?? {
     '/package.json': packageJson,
     '/lib/main.js': mainSource,
     '/lib/preload-app.cjs': '// preload\n',
-  })
+  }
+  buildArchive(asar, files, options)
   return { asar, backup, pristineMain: mainSource }
+}
+
+let checks = 0
+function pass(label) {
+  checks += 1
+  void label
 }
 
 try {
@@ -49,15 +65,17 @@ try {
   })
   assert.ok(withPlainFs(() => fs.existsSync(applied.backup)), 'backup was created')
 
-  installIntoArchive({ asarPath: applied.asar, tempDirectory: scratch })
+  installIntoArchive({ asarPath: applied.asar, backupPath: applied.backup, tempDirectory: scratch })
   const patched = readAsarEntry(applied.asar, '/lib/main.js').toString('utf8')
   assert.equal(patched.split(MARKER).length - 1, 1, 'exactly one patch region')
   assert.equal(patched, patchSource(applied.pristineMain), 'engine output is stable')
+  assert.equal(isBaselineFor(applied.backup, applied.asar), true, 'backup is valid baseline after apply')
   assert.equal(
     readAsarEntry(applied.asar, '/package.json').toString('utf8'),
     packageJson,
     'other entries are untouched',
   )
+  pass('apply')
 
   // 2. revert → byte-identical to the pristine backup
   revertFromBackup({ asarPath: applied.asar, backupPath: applied.backup, tempDirectory: scratch })
@@ -71,6 +89,7 @@ try {
     false,
     'revert removes the region',
   )
+  pass('revert')
 
   // 3. an archive without createWindow is refused, and nothing is written
   const unpatchable = fixture(UNPATCHABLE_MAIN, 'unpatchable')
@@ -81,6 +100,7 @@ try {
     'unpatchable bundles are refused',
   )
   assert.equal(withPlainFs(() => fs.readFileSync(unpatchable.asar)).equals(before), true, 'refusal leaves the archive intact')
+  pass('unpatchable refused')
 
   // 4. installing into an already patched archive is refused
   const twice = fixture(PRISTINE_MAIN, 'twice')
@@ -90,13 +110,122 @@ try {
     /已经带有窗口记忆补丁/,
     'a patched archive is not patched twice',
   )
+  pass('double patch refused')
 
   // 5. a backup only counts for the running version — the adoption path relies on it
   const versioned = fixture(PRISTINE_MAIN, 'versioned')
   assert.equal(backupVersionFor(versioned.asar, '0.0.0'), '0.0.0', 'matching backup version is accepted')
   assert.equal(backupVersionFor(versioned.asar, '9.9.9'), undefined, 'a different app version is rejected')
+  pass('backup version check')
 
-  console.log(`ok: 5 engine checks passed (${process.versions.electron === undefined ? 'node reader' : 'electron reader'})`)
+  // 6. lib/main.js at tail of archive (atTail === true): apply → isBaselineFor → revert
+  const tail = fixture(PRISTINE_MAIN, 'tail', {
+    files: {
+      '/package.json': packageJson,
+      '/lib/preload-app.cjs': '// preload before main\n',
+      '/lib/main.js': PRISTINE_MAIN,
+    },
+  })
+  prepareBackup({ asarPath: tail.asar, backupPath: tail.backup, version: '0.0.0', previousVersion: null })
+  installIntoArchive({ asarPath: tail.asar, backupPath: tail.backup, tempDirectory: scratch })
+  assert.equal(isBaselineFor(tail.backup, tail.asar), true, 'tail main.js keeps baseline valid')
+  assert.equal(readAsarEntry(tail.asar, '/lib/preload-app.cjs').toString('utf8'), '// preload before main\n')
+  revertFromBackup({ asarPath: tail.asar, backupPath: tail.backup })
+  assert.equal(
+    withPlainFs(() => fs.readFileSync(tail.asar)).equals(withPlainFs(() => fs.readFileSync(tail.backup))),
+    true,
+    'tail revert is byte-identical',
+  )
+  pass('atTail main.js apply/baseline/revert')
+
+  // 7. 0-slack archive with integrity (fits verbatim 16-byte prefix) AND without integrity (header growth)
+  const zeroSlackIntegrity = fixture(PRISTINE_MAIN, 'zero-slack-integrity', { slack: 0, integrity: true })
+  prepareBackup({ asarPath: zeroSlackIntegrity.asar, backupPath: zeroSlackIntegrity.backup, version: '0.0.0', previousVersion: null })
+  installIntoArchive({ asarPath: zeroSlackIntegrity.asar, backupPath: zeroSlackIntegrity.backup, tempDirectory: scratch })
+  assert.equal(readAsarHeader(zeroSlackIntegrity.asar).dataOffset, readAsarHeader(zeroSlackIntegrity.backup).dataOffset)
+  assert.equal(isBaselineFor(zeroSlackIntegrity.backup, zeroSlackIntegrity.asar), true)
+
+  const zeroSlackNoIntegrity = fixture(PRISTINE_MAIN, 'zero-slack-grow', { slack: 0, integrity: false })
+  prepareBackup({ asarPath: zeroSlackNoIntegrity.asar, backupPath: zeroSlackNoIntegrity.backup, version: '0.0.0', previousVersion: null })
+  installIntoArchive({ asarPath: zeroSlackNoIntegrity.asar, backupPath: zeroSlackNoIntegrity.backup, tempDirectory: scratch })
+  assert.equal(readAsarEntry(zeroSlackNoIntegrity.asar, '/lib/main.js').toString('utf8').split(MARKER).length - 1, 1)
+  assert.equal(isBaselineFor(zeroSlackNoIntegrity.backup, zeroSlackNoIntegrity.asar), true)
+  revertFromBackup({ asarPath: zeroSlackNoIntegrity.asar, backupPath: zeroSlackNoIntegrity.backup })
+  assert.equal(
+    withPlainFs(() => fs.readFileSync(zeroSlackNoIntegrity.asar)).equals(withPlainFs(() => fs.readFileSync(zeroSlackNoIntegrity.backup))),
+    true,
+    'zero-slack grown header reverts byte-identically',
+  )
+  pass('zero-slack with and without integrity')
+
+  // 8. prepareBackup idempotency, version rotation, and .v* pruning
+  const rotated = fixture(PRISTINE_MAIN, 'rotate')
+  const firstBackup = prepareBackup({ asarPath: rotated.asar, backupPath: rotated.backup, version: '0.1.0', previousVersion: null })
+  assert.equal(firstBackup.created, true)
+  const idempotent = prepareBackup({ asarPath: rotated.asar, backupPath: rotated.backup, version: '0.1.0', previousVersion: '0.1.0' })
+  assert.equal(idempotent.created, false, 'same baseline backup is reused')
+  fs.writeFileSync(`${rotated.backup}.v0.0.1`, 'stale')
+  const secondBackup = prepareBackup({ asarPath: rotated.asar, backupPath: rotated.backup, version: '0.2.0', previousVersion: '0.1.0' })
+  assert.equal(secondBackup.created, true)
+  assert.equal(secondBackup.rotatedTo, `${rotated.backup}.v0.1.0`)
+  assert.equal(fs.existsSync(`${rotated.backup}.v0.1.0`), true)
+  assert.equal(fs.existsSync(`${rotated.backup}.v0.0.1`), false, 'older rotated backups are pruned')
+  pass('prepareBackup rotation & pruning')
+
+  // 9. patchSource & diagnosePatchability edge cases (regex, nested template, single quotes, custom dims, no trailing comma)
+  const trickyMain = `import { BrowserWindow, screen } from 'electron'
+
+function createWindow(preload, show = false, primary = false) {
+	const pattern = /\\{["'\`]/g;
+	const label = \`win-\${\`inner-\${pattern.source}\`}\`;
+	const window = new BrowserWindow({
+		show,
+		title: label,
+		width: 1440,
+		height: 900
+	});
+	return window;
+}
+
+export { createWindow };
+`
+  assert.deepEqual(diagnosePatchability(trickyMain), { ok: true, missing: [] })
+  assert.deepEqual(detectDefaults(trickyMain), { width: '1440', height: '900' })
+  const patchedTricky = patchSource(trickyMain)
+  assert.equal(patchedTricky.split(MARKER).length - 1, 1)
+  assert.deepEqual(detectDefaults(patchedTricky), { width: '1440', height: '900' })
+  assert.equal((patchedTricky.match(/\bscreen\b/g) || []).length > 0, true)
+  assert.equal(patchedTricky.includes("import { BrowserWindow, screen } from 'electron'"), true)
+
+  const missingReturn = `import { BrowserWindow } from "electron";
+function createWindow() { new BrowserWindow({ width: 1280, height: 820 }); }
+`
+  assert.deepEqual(diagnosePatchability(missingReturn), { ok: false, missing: ['returnWindow'] })
+  pass('patchSource & diagnosePatchability edge cases')
+
+  // 10. asar header validation & symlink entry handling
+  const symlinkArchive = fixture(PRISTINE_MAIN, 'symlink', {
+    files: {
+      '/package.json': packageJson,
+      '/lib/main.js': PRISTINE_MAIN,
+      '/lib/alias.js': { link: 'lib/main.js' },
+    },
+  })
+  const symlinkLayout = readAsarHeader(symlinkArchive.asar)
+  assert.deepEqual(findEntry(symlinkLayout.header, '/lib/alias.js'), { size: 0, offset: 0, link: 'lib/main.js' })
+  assert.throws(() => readAsarEntry(symlinkArchive.asar, '/lib/alias.js'), /symlink/)
+
+  const corrupt = path.join(root, 'corrupt.asar')
+  const badBuf = Buffer.alloc(24)
+  badBuf.writeUInt32LE(4, 0)
+  badBuf.writeUInt32LE(999999, 4)
+  badBuf.writeUInt32LE(999995, 8)
+  badBuf.writeUInt32LE(100, 12)
+  withPlainFs(() => fs.writeFileSync(corrupt, badBuf))
+  assert.throws(() => readAsarHeader(corrupt), /corrupt asar archive/)
+  pass('asar validation & symlinks')
+
+  console.log(`ok: ${checks} engine checks passed (${process.versions.electron === undefined ? 'node reader' : 'electron reader'})`)
 } finally {
   fs.rmSync(root, { recursive: true, force: true })
 }
