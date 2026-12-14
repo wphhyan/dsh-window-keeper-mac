@@ -56,7 +56,7 @@ The `window_keeper` tool offers the same operations to the agent: `status`, `app
 - It writes **only** `Contents/Resources/app.asar`, and only when you turn a switch on, or when `autoReapply` is on and the patch is missing.
 - **Only the bundle this app currently runs from can be patched**: an `appPath` pointing at another Electron app is refused, so the plugin cannot modify a different installation.
 - Before the first install it checks for roughly 2× archive free space and atomically writes `app.asar.window-keeper.bak` (`fsync` + rename). A backup from another version is never used to overwrite a newer build.
-- The write goes to a sibling staging archive, is verified, and is then renamed into place atomically. Staging files are cleaned up on failure, and a post-rename digest mismatch automatically attempts rollback from the backup.
+- The write goes to a sibling staging archive, is verified, and is then renamed into place atomically. On macOS APFS volumes, copy-on-write cloning rewrites only the 6 MB header and 1 MB `lib/main.js` (with automatic streaming-copy fallback on other filesystems). Staging files are cleaned up on failure, and a post-rename verification mismatch automatically attempts rollback from the backup.
 - Verified on install: `node --check` syntax, exactly one patch region, every other archive entry byte-identical, Electron's reader opens the staged archive, and the post-rename SHA-256 matches.
 - Rollback at any time:
 

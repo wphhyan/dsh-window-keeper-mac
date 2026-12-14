@@ -56,7 +56,7 @@ dsh plugin --profile desktop add github:wphhyan/dsh-window-keeper-mac
 - 只写 `Contents/Resources/app.asar`，且只在你打开开关时（或 `autoReapply` 打开且补丁缺失时）才写。
 - **只允许操作当前运行的这个应用包**：`appPath` 指向别的 Electron 应用时会被拒绝，不会去改别人的安装。
 - 首次安装前先检查约 2 倍归档大小的可用磁盘空间，再经临时文件 + `fsync` + rename 原子保存 `app.asar.window-keeper.bak`；别的版本的备份绝不会被用来覆盖新版本。
-- 写入走同目录临时归档 → 校验 → 原子 rename；中途崩溃最多留下一个临时文件，失败时清理临时归档，写后摘要不一致时自动尝试从备份回滚。
+- 写入走同目录临时归档 → 校验 → 原子 rename；在 macOS APFS 卷上利用 copy-on-write 克隆仅重写 6 MB header 与 1 MB `lib/main.js`（并支持自动回退流式拷贝）；中途崩溃最多留下一个临时文件，失败时清理临时归档，写后异常自动尝试从备份回滚。
 - 安装时校验：`node --check` 语法、注入区恰好 1 处、除 `lib/main.js` 外所有条目逐字节一致、Electron 读取器能打开临时归档、rename 后 SHA-256 与暂存文件一致。
 - 随时回滚：
 

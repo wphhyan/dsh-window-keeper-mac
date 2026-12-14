@@ -23,7 +23,7 @@ import {
   prepareBackup,
   revertFromBackup,
 } from '../lib/patch.js'
-import { findEntry, readAsarEntry, readAsarHeader, withPlainFs } from '../lib/asar.js'
+import { cloneHeaderPath, findEntry, headersEqualExcept, readAsarEntry, readAsarHeader, withPlainFs } from '../lib/asar.js'
 import { backupVersionFor } from '../lib/status.js'
 import { MARKER } from '../lib/region.js'
 
@@ -306,6 +306,47 @@ function createWindow() {
   const patchedNested = patchSource(nestedWithDims)
   assert.equal(patchedNested.includes('webPreferences: { width: 100, height: 200 }'), true, 'nested dims stay untouched')
   pass('independent width/height matching')
+
+  // 13. Structural-sharing cloneHeaderPath, zero-alloc headersEqualExcept, and forced non-CoW streaming fallback
+  const origHeader = {
+    files: {
+      'package.json': { size: 10, offset: '0' },
+      lib: {
+        files: {
+          'main.js': { size: 20, offset: '10', integrity: { algorithm: 'SHA256', blocks: ['aaa'] } },
+          'other.js': { size: 5, offset: '30', integrity: { algorithm: 'SHA256', blocks: ['bbb'] } },
+        },
+      },
+    },
+  }
+  const clonedHeader = cloneHeaderPath(origHeader, '/lib/main.js')
+  assert.equal(JSON.stringify(clonedHeader), JSON.stringify(origHeader))
+  delete clonedHeader.files.lib.files['main.js'].integrity
+  clonedHeader.files.lib.files['main.js'].size = 999
+  assert.equal(origHeader.files.lib.files['main.js'].size, 20, 'cloneHeaderPath keeps original header untouched')
+  assert.equal(headersEqualExcept(origHeader, clonedHeader, '/lib/main.js'), true, 'headersEqualExcept ignores /lib/main.js')
+
+  const diffOther = cloneHeaderPath(origHeader, '/lib/other.js')
+  diffOther.files.lib.files['other.js'].integrity = { algorithm: 'SHA256', blocks: ['ccc'] }
+  assert.equal(headersEqualExcept(origHeader, diffOther, '/lib/main.js'), false, 'headersEqualExcept detects nested block change')
+
+  const fallbackApp = fixture(PRISTINE_MAIN, 'fallback-streaming', {
+    files: {
+      '/package.json': packageJson,
+      '/lib/preload-app.cjs': '// preload before main\n',
+      '/lib/main.js': PRISTINE_MAIN,
+    },
+  })
+  prepareBackup({ asarPath: fallbackApp.asar, backupPath: fallbackApp.backup, version: '0.0.0', previousVersion: null, forceCopy: true })
+  installIntoArchive({ asarPath: fallbackApp.asar, backupPath: fallbackApp.backup, tempDirectory: scratch, forceCopy: true })
+  assert.equal(isBaselineFor(fallbackApp.backup, fallbackApp.asar), true)
+  revertFromBackup({ asarPath: fallbackApp.asar, backupPath: fallbackApp.backup, forceCopy: true })
+  assert.equal(
+    withPlainFs(() => fs.readFileSync(fallbackApp.asar)).equals(withPlainFs(() => fs.readFileSync(fallbackApp.backup))),
+    true,
+    'forced non-CoW streaming fallback apply & revert match byte-for-byte',
+  )
+  pass('zero-alloc header helpers & forced streaming fallback')
 
   console.log(`ok: ${checks} engine checks passed (${process.versions.electron === undefined ? 'node reader' : 'electron reader'})`)
 } finally {

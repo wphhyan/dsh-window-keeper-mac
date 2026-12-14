@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { buildArchive, PRISTINE_MAIN } from './synthetic-asar.mjs'
-import { applyBundleAsync, isBaselineForAsync, revertBundleAsync } from '../lib/patch-async.js'
+import { applyBundleAsync, isBaselineForAsync, revertBundleAsync, shutdownWorker } from '../lib/patch-async.js'
 import { PatchError } from '../lib/patch.js'
 import { readAsarEntry, withPlainFs } from '../lib/asar.js'
 import { MARKER } from '../lib/region.js'
@@ -87,6 +87,9 @@ try {
   const mismatch = await revertBundleAsync({ asarPath: asar, backupPath: alteredBackup })
   assert.equal(mismatch.baselineOk, false)
   pass()
+
+  // Deliberately leave warm worker unref'd (no shutdownWorker needed for clean exit)
+  void shutdownWorker
 
   console.log(`ok: ${checks} worker checks passed (${process.versions.electron === undefined ? 'node reader' : 'electron reader'})`)
 } finally {
