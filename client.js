@@ -741,7 +741,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots'],
+      inject: ['slots', 'remote'],
       apply(ctx) {
         const remote = () => {
           if (ctx.remote !== undefined) return ctx.remote
