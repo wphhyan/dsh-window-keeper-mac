@@ -258,7 +258,7 @@ try {
         register(meta, component) { return { meta, component } },
       },
     }
-    assert.equal(Array.isArray(factoryMod.inject) && factoryMod.inject.includes('slots') && factoryMod.inject.includes('remote.settings'), true, 'client plugin declares both slots and remote.settings in inject')
+    assert.equal(Array.isArray(factoryMod.inject) && factoryMod.inject.includes('slots') && factoryMod.inject.includes('remote') && factoryMod.inject.includes('remote.settings'), true, 'client plugin declares slots, remote, and remote.settings in inject')
     factoryMod.apply(ctxStub)
     assert.equal(registeredSlots.length, 3, 'registers settings.section, plugins.bundle.config, and settings.plugins.tab')
     const sectionComp = registeredSlots[0].component
