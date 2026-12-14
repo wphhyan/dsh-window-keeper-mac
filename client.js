@@ -594,7 +594,7 @@ window.__ModuleLoader__.load({
         }
         if (mountedRef.current) setActiveOp(opName)
         try {
-          await settings.update(NS, patch)
+          await settings.update(NS, patch, undefined)
           const waitKey = patch.reapplyNow === true
             ? 'reapplyNow'
             : patch.revertNow === true
