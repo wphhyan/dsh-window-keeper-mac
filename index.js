@@ -45,6 +45,8 @@ export const Config = z.object({
     .description('「重新启用」开关：打开后立即打补丁，完成或失败后自动关闭。'),
   revertNow: z.boolean().default(false).volatile()
     .description('「还原」开关：打开后立即还原本插件保存的官方 app.asar，完成或失败后自动关闭。'),
+  resetGeometryNow: z.boolean().default(false).volatile()
+    .description('「清除记忆尺寸」开关：打开后立即清除已保存的窗口尺寸存档，完成后自动关闭。'),
   status: z.string().default('').volatile()
     .description('只读（由插件写回，手改会被下一次刷新覆盖）：最近一次检查或操作的结果。'),
   details: z.string().default('').volatile()
@@ -145,8 +147,8 @@ export function apply(ctx, config) {
       properties: {
         action: {
           type: 'string',
-          enum: ['status', 'apply', 'revert'],
-          description: 'status reads the state; apply re-installs the patch; revert restores the official bundle.',
+          enum: ['status', 'apply', 'revert', 'reset_geometry'],
+          description: 'status reads the state; apply installs or upgrades the patch; revert restores the official bundle; reset_geometry clears saved window geometry.',
         },
       },
       additionalProperties: false,
@@ -167,7 +169,7 @@ export function apply(ctx, config) {
           lastRestore: { type: 'string' },
           backup: { type: 'string' },
           notes: { type: 'string' },
-          action: { type: 'string', enum: ['status', 'apply', 'revert'] },
+          action: { type: 'string', enum: ['status', 'apply', 'revert', 'reset_geometry'] },
           message: { type: 'string' },
         },
         required: REPORT_FIELDS,

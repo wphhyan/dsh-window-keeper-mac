@@ -145,6 +145,35 @@ try {
   assert.match(fs.readFileSync(logPath, 'utf8'), /restore: rotated/)
   pass()
 
+  // 5. Multi-display topology profiles stay independent + v1 fallback works
+  const multiFile = path.join(userData, 'desktop', 'multi-state.json')
+  const laptopOnly = [{ bounds: { x: 0, y: 0, width: 1512, height: 982 }, workArea: { x: 0, y: 25, width: 1512, height: 957 } }]
+  const docked4k = [
+    { bounds: { x: 0, y: 0, width: 1512, height: 982 }, workArea: { x: 0, y: 25, width: 1512, height: 957 } },
+    { bounds: { x: 1512, y: 0, width: 3840, height: 2160 }, workArea: { x: 1512, y: 25, width: 3840, height: 2135 } },
+  ]
+  displays = laptopOnly
+  writeWindowState(multiFile, { bounds: { x: 100, y: 80, width: 1200, height: 800 }, maximized: false })
+  displays = docked4k
+  writeWindowState(multiFile, { bounds: { x: 1700, y: 120, width: 2200, height: 1400 }, maximized: true })
+  // Switch back to laptop-only: should restore 1200x800, not 2200x1400
+  displays = laptopOnly
+  const restoredLaptop = readWindowState(multiFile)
+  assert.deepEqual(restoredLaptop, { x: 100, y: 80, width: 1200, height: 800, maximized: false })
+  // Switch back to docked4k: should restore 2200x1400 maximized
+  displays = docked4k
+  const restoredDocked = readWindowState(multiFile)
+  assert.deepEqual(restoredDocked, { x: 1700, y: 120, width: 2200, height: 1400, maximized: true })
+  const savedDoc = JSON.parse(fs.readFileSync(multiFile, 'utf8'))
+  assert.equal(savedDoc.version, 2, 'saves v2 schema')
+  assert.equal(Object.keys(savedDoc.profiles).length, 2, 'preserves both display profiles')
+  // Legacy v1 file without profiles still restores cleanly
+  const legacyFile = path.join(userData, 'desktop', 'legacy-v1.json')
+  fs.writeFileSync(legacyFile, JSON.stringify({ version: 1, bounds: { x: 50, y: 50, width: 1100, height: 750 }, maximized: false }))
+  displays = laptopOnly
+  assert.deepEqual(readWindowState(legacyFile), { x: 50, y: 50, width: 1100, height: 750, maximized: false })
+  pass()
+
   console.log(`ok: ${checks} region behavior checks passed`)
 } finally {
   delete globalThis.__wkRegionMocks

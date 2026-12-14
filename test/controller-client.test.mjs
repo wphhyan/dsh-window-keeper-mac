@@ -314,7 +314,42 @@ try {
   assert.equal(/[\u4e00-\u9fff]/.test(enText.split('Raw namespace values')[0]), false, 'zero Chinese characters leak into English UI')
 
   const enButtons = collectButtons(enUnpatchable.pageTree)
-  assert.deepEqual(enButtons, ['Re-enable', 'Working…', 'Refresh'], 'only revert button shows Working… when activeOp=revert')
+  assert.deepEqual(
+    enButtons,
+    ['Re-enable', 'Working…', 'Clear saved size', 'Refresh', 'Copy diagnostics'],
+    'only revert button shows Working… when activeOp=revert',
+  )
+
+  // Outdated patch shows "Update patch" button & yellow badge
+  const enOutdated = renderClient('en', {
+    status: '兜底',
+    details: '',
+    statusData: JSON.stringify({
+      state: 'enabled',
+      appVersion: '0.3.0-rc.1',
+      pendingRestart: false,
+      covered: false,
+      appliedVersion: '0.3.0-rc.1',
+      regionCount: 1,
+      installedPatchVersion: 1,
+      latestPatchVersion: 2,
+      patchOutdated: true,
+      profileCount: 2,
+      missingAnchorKeys: [],
+      saved: { width: 1440, height: 900, x: 20, y: 40, maximized: false, atMs: Date.now() },
+      lastRestore: null,
+      backup: { kind: 'current', version: '0.3.0-rc.1' },
+      mainHash: 'abcdef123456',
+      action: null,
+      message: '',
+    }),
+  })
+  const outdatedButtons = collectButtons(enOutdated.pageTree)
+  assert.equal(outdatedButtons[0], 'Update patch', 'primary button switches to Update patch when patchOutdated')
+  const outdatedText = collectText(enOutdated.pageTree)
+  assert.match(outdatedText, /Update available/)
+  assert.match(outdatedText, /2 layout\(s\)/)
+  assert.match(outdatedText, /v1 \(latest v2\)/)
 
   // Chinese enabled summary + malformed statusData fallback
   const zhFallback = renderClient('zh', {
@@ -323,6 +358,38 @@ try {
     statusData: '{broken',
   })
   assert.equal(collectText(zhFallback.summaryTree), '兜底中文状态')
+  pass()
+
+  // 5. resetGeometry & reset_geometry tool action
+  const resetBundle = path.join(root, 'Reset.app')
+  const stateFile = path.join(root, 'userData', 'desktop', 'window-state.json')
+  fs.mkdirSync(path.dirname(stateFile), { recursive: true })
+  fs.writeFileSync(stateFile, JSON.stringify({ version: 2, bounds: { x: 0, y: 0, width: 1200, height: 800 }, maximized: false }))
+  const resetCtrl = createHostController({
+    execPath: path.join(resetBundle, 'Contents', 'MacOS', 'DeepSeek Harness'),
+    readConfig: () => undefined,
+    writeConfig: async () => true,
+    dataDir: path.join(root, 'reset-data'),
+    inspect: () => ({
+      state: 'enabled',
+      summary: '已启用',
+      appVersion: '0.3.0-rc.1',
+      appPath: resetBundle,
+      regionCount: 1,
+      pendingRestart: false,
+      savedBounds: '1200×800',
+      savedMaximized: '否',
+      savedAt: 'now',
+      lastRestore: '无',
+      backup: '官方备份 · 0.3.0-rc.1',
+      notes: '',
+      structured: { state: 'enabled', stateFilePath: stateFile },
+    }),
+    stateOps: { readState: () => ({}), writeState: () => {} },
+  })
+  const resetOut = await resetCtrl.executeToolAction('reset_geometry')
+  assert.deepEqual(Object.keys(resetOut).sort(), [...REPORT_FIELDS].sort(), 'reset_geometry output strictly matches REPORT_FIELDS')
+  assert.equal(fs.existsSync(stateFile), false, 'window-state.json removed by reset_geometry')
   pass()
 
   console.log(`ok: ${checks} controller/client checks passed`)

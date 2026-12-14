@@ -16,9 +16,31 @@ window.__ModuleLoader__.load({
         title: '窗口记忆',
         status: '状态',
         reapply: '重新启用',
+        upgradePatch: '更新补丁',
         revert: '还原官方包',
+        resetGeometry: '清除记忆尺寸',
+        copyDiagnostics: '复制诊断',
+        copiedDiagnostics: '已复制诊断',
         refresh: '刷新',
         working: '处理中…',
+        badgeEnabled: '已启用',
+        badgePending: '待重启',
+        badgeOutdated: '可升级',
+        badgeAbsent: '未启用',
+        badgeError: '需核对',
+        rowSavedSize: '存档尺寸',
+        rowProfiles: '多屏配置',
+        rowProfilesValue: '{count} 套布局',
+        rowLastRestore: '最近恢复',
+        rowPatchVersion: '补丁版本',
+        rowPatchVersionValue: 'v{installed}（最新 v{latest}）',
+        rowPatchNone: '未安装（最新 v{latest}）',
+        rowBackup: '官方备份',
+        summaryEnabledOutdated: '已启用（有新版补丁 v{latest} 可升级）：当前为 v{installed}，点击「更新补丁」即可平滑升级。',
+        actUpgradeOk: '已将 {version} 补丁从 v{fromVersion} 升级至 v{toVersion}，⌘Q 重启后生效',
+        actResetGeometryOk: '已清除保存的窗口尺寸与多屏配置，下次启动将使用默认尺寸',
+        actResetGeometryEmpty: '当前没有已保存的窗口尺寸存档',
+        actResetGeometryFailed: '清除窗口尺寸存档失败：{error}',
         autoReapply: '升级覆盖后自动重打补丁',
         autoReapplyHint: '启动时若发现补丁被更新覆盖则自动安装，仍需 ⌘Q 重启生效。',
         hint: '打补丁或还原后需要 ⌘Q 重启才生效。',
@@ -90,9 +112,31 @@ window.__ModuleLoader__.load({
         title: 'Window memory',
         status: 'Status',
         reapply: 'Re-enable',
+        upgradePatch: 'Update patch',
         revert: 'Restore official bundle',
+        resetGeometry: 'Clear saved size',
+        copyDiagnostics: 'Copy diagnostics',
+        copiedDiagnostics: 'Copied',
         refresh: 'Refresh',
         working: 'Working…',
+        badgeEnabled: 'Enabled',
+        badgePending: 'Restart required',
+        badgeOutdated: 'Update available',
+        badgeAbsent: 'Disabled',
+        badgeError: 'Incompatible',
+        rowSavedSize: 'Saved size',
+        rowProfiles: 'Display profiles',
+        rowProfilesValue: '{count} layout(s)',
+        rowLastRestore: 'Last restore',
+        rowPatchVersion: 'Patch version',
+        rowPatchVersionValue: 'v{installed} (latest v{latest})',
+        rowPatchNone: 'Not installed (latest v{latest})',
+        rowBackup: 'Official backup',
+        summaryEnabledOutdated: 'Enabled (patch v{latest} available): currently v{installed}; click Update patch to upgrade.',
+        actUpgradeOk: 'Upgraded {version} patch from v{fromVersion} to v{toVersion}; restart with ⌘Q.',
+        actResetGeometryOk: 'Cleared saved window geometry and display profiles; next launch will use defaults.',
+        actResetGeometryEmpty: 'No saved window geometry found.',
+        actResetGeometryFailed: 'Failed to clear saved window geometry: {error}',
         autoReapply: 'Auto re-apply after upgrade',
         autoReapplyHint: 'Automatically re-patch on launch when an upgrade removes it (⌘Q restart still required).',
         hint: 'Restart with ⌘Q after applying or restoring.',
@@ -171,6 +215,31 @@ window.__ModuleLoader__.load({
         flexDirection: 'column',
         gap: '8px',
       },
+      cardHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' },
+      badge: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        padding: '2px 8px',
+        borderRadius: '999px',
+        fontSize: '11px',
+        fontWeight: 500,
+        lineHeight: 1.4,
+      },
+      badgeGreen: { background: 'rgba(46, 160, 67, 0.14)', color: '#2ea043' },
+      badgeYellow: { background: 'rgba(210, 153, 34, 0.16)', color: '#d29922' },
+      badgeRed: { background: 'rgba(229, 72, 77, 0.14)', color: 'var(--dsw-alias-state-error-primary, #e5484d)' },
+      kvGrid: {
+        display: 'grid',
+        gridTemplateColumns: 'auto 1fr',
+        gap: '4px 12px',
+        marginTop: '4px',
+        paddingTop: '8px',
+        borderTop: '1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.16))',
+        fontSize: '12px',
+        lineHeight: 1.5,
+      },
+      kvKey: { color: 'var(--dsw-alias-label-secondary, #888)', whiteSpace: 'nowrap' },
+      kvVal: { color: 'var(--dsw-alias-label-primary, inherit)', wordBreak: 'break-word' },
       label: { fontSize: '12px', letterSpacing: '0.02em', color: 'var(--dsw-alias-label-secondary, #888)' },
       status: { fontSize: '14px', lineHeight: 1.55, color: 'var(--dsw-alias-label-primary, inherit)' },
       detail: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary, #888)' },
@@ -293,6 +362,10 @@ window.__ModuleLoader__.load({
         apply_already_adopted: 'actApplyAlreadyAdopted',
         apply_already: 'actApplyAlready',
         apply_ok: 'actApplyOk',
+        upgrade_ok: 'actUpgradeOk',
+        reset_geometry_ok: 'actResetGeometryOk',
+        reset_geometry_empty: 'actResetGeometryEmpty',
+        reset_geometry_failed: 'actResetGeometryFailed',
         revert_not_found: 'actRevertNotFound',
         revert_already_official: 'actRevertAlreadyOfficial',
         revert_version_mismatch: 'actRevertVersionMismatch',
@@ -322,22 +395,39 @@ window.__ModuleLoader__.load({
      */
     function renderLocalized(statusDataJson, fallbackStatus, fallbackDetails, t) {
       if (typeof statusDataJson !== 'string' || statusDataJson === '') {
-        return { status: fallbackStatus, details: fallbackDetails }
+        return { status: fallbackStatus, details: fallbackDetails, data: null, badge: null, rows: [] }
       }
       let data
       try {
         data = JSON.parse(statusDataJson)
       } catch {
-        return { status: fallbackStatus, details: fallbackDetails }
+        return { status: fallbackStatus, details: fallbackDetails, data: null, badge: null, rows: [] }
       }
       if (!data || typeof data !== 'object' || typeof data.state !== 'string') {
-        return { status: fallbackStatus, details: fallbackDetails }
+        return { status: fallbackStatus, details: fallbackDetails, data: null, badge: null, rows: [] }
       }
 
       let summary
-      if (data.state === 'not-found') summary = t('summaryNotFound')
-      else if (data.state === 'enabled') summary = data.pendingRestart ? t('summaryEnabledPending') : t('summaryEnabled')
-      else if (data.state === 'absent') {
+      let badge
+      if (data.state === 'not-found') {
+        summary = t('summaryNotFound')
+        badge = { text: t('badgeError'), tone: 'red' }
+      } else if (data.state === 'enabled') {
+        if (data.pendingRestart) {
+          summary = t('summaryEnabledPending')
+          badge = { text: t('badgePending'), tone: 'yellow' }
+        } else if (data.patchOutdated) {
+          summary = fmt(t('summaryEnabledOutdated'), {
+            installed: data.installedPatchVersion ?? 1,
+            latest: data.latestPatchVersion ?? 2,
+          })
+          badge = { text: t('badgeOutdated'), tone: 'yellow' }
+        } else {
+          summary = t('summaryEnabled')
+          badge = { text: t('badgeEnabled'), tone: 'green' }
+        }
+      } else if (data.state === 'absent') {
+        badge = { text: t('badgeAbsent'), tone: 'yellow' }
         if (data.covered) {
           summary = data.appliedVersion === data.appVersion
             ? fmt(t('summaryAbsentCoveredSame'), { version: data.appVersion })
@@ -347,6 +437,7 @@ window.__ModuleLoader__.load({
         }
       } else {
         summary = t('summaryUnpatchable')
+        badge = { text: t('badgeError'), tone: 'red' }
       }
 
       const head = data.appVersion ? `${summary}${fmt(t('versionWrap'), { version: data.appVersion })}` : summary
@@ -376,7 +467,27 @@ window.__ModuleLoader__.load({
       parts.push(fmt(t('detailRegions'), { count: data.regionCount ?? 0 }))
       parts.push(`${t('detailBackupLabel')} ${formatBackup(data.backup, t)}`)
 
-      return { status, details: parts.join(' · ') }
+      const rows = []
+      if (data.saved) {
+        const pos = data.saved.x !== null && data.saved.y !== null ? ` @ (${data.saved.x}, ${data.saved.y})` : ''
+        const maxTag = data.saved.maximized ? ` (${t('detailMaximized')})` : ''
+        rows.push({ key: t('rowSavedSize'), value: `${data.saved.width}×${data.saved.height}${pos}${maxTag}` })
+      }
+      if (typeof data.profileCount === 'number' && data.profileCount > 0) {
+        rows.push({ key: t('rowProfiles'), value: fmt(t('rowProfilesValue'), { count: data.profileCount }) })
+      }
+      if (typeof data.lastRestore === 'string' && data.lastRestore !== '') {
+        rows.push({ key: t('rowLastRestore'), value: data.lastRestore.split(' ')[0] })
+      }
+      if (typeof data.latestPatchVersion === 'number') {
+        const pv = data.installedPatchVersion > 0
+          ? fmt(t('rowPatchVersionValue'), { installed: data.installedPatchVersion, latest: data.latestPatchVersion })
+          : fmt(t('rowPatchNone'), { latest: data.latestPatchVersion })
+        rows.push({ key: t('rowPatchVersion'), value: pv })
+      }
+      rows.push({ key: t('rowBackup'), value: formatBackup(data.backup, t) })
+
+      return { status, details: parts.join(' · '), data, badge, rows }
     }
 
     /** Format raw namespace values cleanly, expanding `statusData` JSON when valid. */
@@ -432,6 +543,7 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState(null)
       const [error, setError] = useState(null)
       const [activeOp, setActiveOp] = useState(null)
+      const [copied, setCopied] = useState(false)
       const mountedRef = useRef(true)
 
       useEffect(() => () => {
@@ -483,7 +595,13 @@ window.__ModuleLoader__.load({
         if (mountedRef.current) setActiveOp(opName)
         try {
           await settings.update(NS, patch)
-          const waitKey = patch.reapplyNow === true ? 'reapplyNow' : patch.revertNow === true ? 'revertNow' : null
+          const waitKey = patch.reapplyNow === true
+            ? 'reapplyNow'
+            : patch.revertNow === true
+              ? 'revertNow'
+              : patch.resetGeometryNow === true
+                ? 'resetGeometryNow'
+                : null
           if (waitKey !== null && typeof settings.describe === 'function') {
             for (let step = 0; step < 50 && mountedRef.current; step += 1) {
               await new Promise(resolve => setTimeout(resolve, 300))
@@ -517,20 +635,57 @@ window.__ModuleLoader__.load({
       const localized = renderLocalized(values.statusData, rawStatus, rawDetails, t)
       const status = localized.status
       const details = localized.details
+      const badge = localized.badge
+      const rows = localized.rows
+      const isOutdated = localized.data?.state === 'enabled' && localized.data?.patchOutdated === true
       const autoReapply = values.autoReapply === true
       const busy = activeOp !== null
       const styleFor = base => (busy ? { ...base, ...styles.busy } : base)
+
+      const copyDiagnostics = async () => {
+        try {
+          const payload = JSON.stringify({
+            status,
+            details,
+            values: formatRawValues(values),
+          }, undefined, 2)
+          if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(payload)
+            if (mountedRef.current) {
+              setCopied(true)
+              setTimeout(() => { if (mountedRef.current) setCopied(false) }, 2000)
+            }
+          }
+        } catch {}
+      }
 
       // The plugin page asks for a one-liner before rendering the full form.
       if (mode === 'summary') {
         return h('span', { style: styles.summaryText }, status === '' ? t('empty') : status)
       }
 
+      const badgeStyle = badge === null
+        ? null
+        : {
+          ...styles.badge,
+          ...(badge.tone === 'green' ? styles.badgeGreen : badge.tone === 'red' ? styles.badgeRed : styles.badgeYellow),
+        }
+
       return h('div', { style: styles.wrap },
         h('div', { style: styles.card },
-          h('div', { style: styles.label }, t('status')),
+          h('div', { style: styles.cardHeader },
+            h('div', { style: styles.label }, t('status')),
+            badge === null ? null : h('span', { style: badgeStyle }, badge.text),
+          ),
           h('div', { style: styles.status }, status === '' ? t('empty') : status),
-          details === '' ? null : h('div', { style: styles.detail }, details),
+          rows.length > 0
+            ? h('div', { style: styles.kvGrid },
+              ...rows.flatMap(row => [
+                h('div', { key: `k:${row.key}`, style: styles.kvKey }, row.key),
+                h('div', { key: `v:${row.key}`, style: styles.kvVal }, row.value),
+              ]),
+            )
+            : (details === '' ? null : h('div', { style: styles.detail }, details)),
         ),
         h('div', { style: styles.row },
           h('button', {
@@ -538,7 +693,7 @@ window.__ModuleLoader__.load({
             style: styleFor(styles.button),
             disabled: busy,
             onClick: () => void write('reapply', { reapplyNow: true }),
-          }, activeOp === 'reapply' ? t('working') : t('reapply')),
+          }, activeOp === 'reapply' ? t('working') : (isOutdated ? t('upgradePatch') : t('reapply'))),
           h('button', {
             type: 'button',
             style: styleFor(styles.danger),
@@ -549,8 +704,20 @@ window.__ModuleLoader__.load({
             type: 'button',
             style: styleFor(styles.button),
             disabled: busy,
+            onClick: () => void write('resetGeometry', { resetGeometryNow: true }),
+          }, activeOp === 'resetGeometry' ? t('working') : t('resetGeometry')),
+          h('button', {
+            type: 'button',
+            style: styleFor(styles.button),
+            disabled: busy,
             onClick: () => void refreshView(),
           }, activeOp === 'refresh' ? t('working') : t('refresh')),
+          h('button', {
+            type: 'button',
+            style: styleFor(styles.button),
+            disabled: busy,
+            onClick: () => void copyDiagnostics(),
+          }, copied ? t('copiedDiagnostics') : t('copyDiagnostics')),
           h('span', { style: styles.hint }, t('hint')),
         ),
         h('label', { style: styles.toggleRow },

@@ -19,7 +19,9 @@ So this plugin does the only thing that works without system permissions: it kee
 - **Restore**: on every launch, the saved normal bounds and maximized flag are applied before the window is created, so there is no "small window first, then jumps" flash. Saves are debounced on move/resize/maximize and captured immediately on close and quit; macOS fullscreen never overwrites normal bounds, and the titlebar is verified to sit within a visible work area.
 - **Detect**: after a DSH upgrade replaces `app.asar`, the settings status line says the patch is gone (and from which version it disappeared).
 - **Re-apply**: in **Settings → Window memory**, click **Re-enable** (or toggle `reapplyNow`). The patch is rebuilt from the live `lib/main.js` inside a dedicated Worker Thread (keeping the DSH host event loop responsive), verified, installed, and the status says a restart is needed; you can also toggle **Auto re-apply after upgrade** (`autoReapply`) right on the page. Top-level `width` and `height` inside `BrowserWindow` options are matched independently of property order.
-- **Localized UI**: status summaries, geometry details, and error messages follow DSH's active locale (Simplified Chinese / English).
+- **Multi-display profiles**: remembers independent window geometry per connected display topology (e.g. laptop-only vs. docked external monitor) with automatic fallback to legacy single-profile files.
+- **Smooth patch upgrades**: detects installed patch version (e.g. v1 → v2) and upgrades directly from the pristine backup in one atomic swap via the **Update patch** button.
+- **Enhanced Settings UI**: semantic status badge (green/yellow/red), structured detail rows, one-click **Clear saved size** (`resetGeometryNow`), **Copy diagnostics**, and automatic Simplified Chinese / English localization.
 - **Verify**: the rebuilt archive is read back with **Electron's own asar reader** (not the plugin's parser), and after the rename its SHA-256 is compared with the staged file, rolling back automatically from backup if the post-rename digest ever mismatches.
 - **Revert**: `revertNow` (or **Restore official bundle**), or the `window_keeper` tool with `action: "revert"`, restores the pristine `app.asar` this plugin saved. Restores are refused when the backup no longer matches the running version.
 
@@ -45,11 +47,12 @@ The desktop app also accepts a local directory through **Settings → Plugins �
 | --- | --- |
 | `reapplyNow` | Re-enable switch. Applies the patch immediately; resets itself afterwards and writes the outcome to `status`. |
 | `revertNow` | Restore switch. Restores the saved pristine `app.asar`; resets itself. |
+| `resetGeometryNow` | Clear saved geometry switch. Removes `window-state.json` (never touches `app.asar`) so the next launch uses default dimensions. |
 | `autoReapply` | Off by default; can be toggled directly in the UI. When on, a launch that finds the patch missing re-applies it automatically (a restart is still needed). |
 | `status` / `details` | Read-only outcome line and geometry summary (saved bounds, last restore, backup). |
 | `appPath` | Bundle path; empty means autodetect from the running executable. |
 
-The `window_keeper` tool offers the same operations to the agent: `status`, `apply`, `revert`.
+The `window_keeper` tool offers the same operations to the agent: `status`, `apply`, `revert`, `reset_geometry`.
 
 ## Safety and what it changes
 

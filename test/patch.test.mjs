@@ -15,6 +15,7 @@ import {
   _tryRollbackFromBackup,
   checkSyntax,
   detectDefaults,
+  detectInstalledPatchVersion,
   diagnosePatchability,
   installIntoArchive,
   isBaselineFor,
@@ -22,10 +23,11 @@ import {
   patchSource,
   prepareBackup,
   revertFromBackup,
+  upgradeArchive,
 } from '../lib/patch.js'
 import { cloneHeaderPath, findEntry, headersEqualExcept, readAsarEntry, readAsarHeader, withPlainFs } from '../lib/asar.js'
 import { backupVersionFor } from '../lib/status.js'
-import { MARKER } from '../lib/region.js'
+import { MARKER, PATCH_VERSION } from '../lib/region.js'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'window-keeper-test-'))
 const scratch = path.join(root, 'scratch')
@@ -347,6 +349,32 @@ function createWindow() {
     'forced non-CoW streaming fallback apply & revert match byte-for-byte',
   )
   pass('zero-alloc header helpers & forced streaming fallback')
+
+  // 14. detectInstalledPatchVersion & one-step upgradeArchive from v1 patch
+  assert.equal(detectInstalledPatchVersion(PRISTINE_MAIN), 0, 'unpatched returns 0')
+  const patchedV2 = patchSource(PRISTINE_MAIN)
+  assert.equal(detectInstalledPatchVersion(patchedV2), PATCH_VERSION, 'current patch returns PATCH_VERSION')
+  const legacyV1 = patchedV2.replace(/const WINDOW_STATE_PATCH_VERSION = \d+;\n/, '')
+  assert.equal(detectInstalledPatchVersion(legacyV1), 1, 'legacy patch without constant returns 1')
+
+  const upgApp = fixture(PRISTINE_MAIN, 'upgrade-v1-to-v2', {
+    files: {
+      '/package.json': packageJson,
+      '/lib/preload-app.cjs': '// preload\n',
+      '/lib/main.js': PRISTINE_MAIN,
+    },
+  })
+  prepareBackup({ asarPath: upgApp.asar, backupPath: upgApp.backup, version: '0.0.0', previousVersion: null })
+  buildArchive(upgApp.asar, {
+    '/package.json': packageJson,
+    '/lib/preload-app.cjs': '// preload\n',
+    '/lib/main.js': legacyV1,
+  })
+  assert.equal(detectInstalledPatchVersion(readAsarEntry(upgApp.asar, '/lib/main.js').toString('utf8')), 1)
+  upgradeArchive({ asarPath: upgApp.asar, backupPath: upgApp.backup, tempDirectory: scratch })
+  assert.equal(detectInstalledPatchVersion(readAsarEntry(upgApp.asar, '/lib/main.js').toString('utf8')), PATCH_VERSION)
+  assert.equal(isBaselineFor(upgApp.backup, upgApp.asar), true)
+  pass('detectInstalledPatchVersion & smooth upgradeArchive')
 
   console.log(`ok: ${checks} engine checks passed (${process.versions.electron === undefined ? 'node reader' : 'electron reader'})`)
 } finally {

@@ -7,10 +7,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { buildArchive, PRISTINE_MAIN } from './synthetic-asar.mjs'
-import { applyBundleAsync, isBaselineForAsync, revertBundleAsync, shutdownWorker } from '../lib/patch-async.js'
-import { PatchError } from '../lib/patch.js'
+import { applyBundleAsync, isBaselineForAsync, revertBundleAsync, shutdownWorker, upgradeBundleAsync } from '../lib/patch-async.js'
+import { PatchError, detectInstalledPatchVersion } from '../lib/patch.js'
 import { readAsarEntry, withPlainFs } from '../lib/asar.js'
-import { MARKER } from '../lib/region.js'
+import { MARKER, PATCH_VERSION } from '../lib/region.js'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'window-keeper-worker-test-'))
 const scratch = path.join(root, 'scratch')
@@ -86,6 +86,12 @@ try {
   })
   const mismatch = await revertBundleAsync({ asarPath: asar, backupPath: alteredBackup })
   assert.equal(mismatch.baselineOk, false)
+  pass()
+
+  // 4. upgradeBundleAsync smoothly upgrades an already-patched archive from backup in Worker Thread
+  const upgRes = await upgradeBundleAsync({ asarPath: asar, backupPath: backup, tempDirectory: scratch })
+  assert.ok(upgRes.patchedBytes > upgRes.originalBytes)
+  assert.equal(detectInstalledPatchVersion(readAsarEntry(asar, '/lib/main.js').toString('utf8')), PATCH_VERSION)
   pass()
 
   // Deliberately leave warm worker unref'd (no shutdownWorker needed for clean exit)
