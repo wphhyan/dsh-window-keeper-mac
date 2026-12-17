@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.7] - 2026-12-17
+
+### 文档
+
+- 新增 `CHANGELOG.md`，记录 1.0.6 的 Trusted Publishing 发布验证与 desktop profile 升级验证结果。
+
 ## [1.0.6] - 2026-12-17
 
 ### 变更
