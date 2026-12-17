@@ -361,6 +361,147 @@ try {
   assert.equal(collectText(zhFallback.summaryTree), '兜底中文状态')
   pass()
 
+  // 4b. DSH 0.3 gateway RemoteResult envelope for settings.describe/update
+  function createResultEnvelopeHarness({ describe, update }) {
+    let loaded = null
+    const hookState = []
+    let hookIndex = 0
+    let pendingEffects = []
+    const ReactStub = {
+      createElement(type, props, ...children) {
+        return { type, props: props ?? {}, children: children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false) }
+      },
+      useState(init) {
+        const i = hookIndex
+        hookIndex += 1
+        if (!(i in hookState)) hookState[i] = init
+        return [hookState[i], value => { hookState[i] = typeof value === 'function' ? value(hookState[i]) : value }]
+      },
+      useRef(init) { return { current: init } },
+      useEffect(fn) { pendingEffects.push(fn) },
+      useCallback(fn) { return fn },
+    }
+    const context = {
+      window: { __ModuleLoader__: { load(mod) { loaded = mod } } },
+      setTimeout,
+      clearTimeout,
+    }
+    vm.runInNewContext(clientCode, context)
+    const factoryMod = loaded.factory(id => {
+      if (id === 'react') return ReactStub
+      throw new Error(`unexpected require: ${id}`)
+    })
+    const dicts = {}
+    const registeredSlots = []
+    factoryMod.apply({
+      remote: { settings: { describe, update } },
+      get(service) {
+        if (service === 'locale') {
+          return {
+            register(ns, dict) { dicts[ns] = dict },
+            bind(ns) { return key => dicts[ns]?.zh?.[key] ?? key },
+          }
+        }
+        return undefined
+      },
+      slots: {
+        inject(_name, factory) { registeredSlots.push(factory()) },
+        register(meta, component) { return { meta, component } },
+      },
+    })
+    const Section = registeredSlots[0].component
+    const render = () => {
+      hookIndex = 0
+      const element = Section()
+      return element.type(element.props)
+    }
+    const flushEffects = async () => {
+      const batch = pendingEffects
+      pendingEffects = []
+      for (const effect of batch) effect()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+    return { render, flushEffects }
+  }
+
+  function findButton(node, label, out = []) {
+    if (!node || typeof node !== 'object') return out
+    if (node.type === 'button' && collectText(node) === label) out.push(node)
+    for (const child of node.children ?? []) findButton(child, label, out)
+    return out
+  }
+
+  const resultEnvelopeView = {
+    ns: 'window-keeper-mac',
+    value: {
+      reapplyNow: false,
+      status: '已启用',
+      details: '',
+      statusData: JSON.stringify({
+        state: 'enabled',
+        appVersion: '0.3.0-rc.3',
+        pendingRestart: false,
+        regionCount: 0,
+        backup: { kind: 'none', version: null },
+      }),
+    },
+  }
+  const envelopeDescribe = async () => ({
+    ok: true,
+    value: { writable: true, hasDocument: true, namespaces: [resultEnvelopeView] },
+  })
+
+  // describe() success envelope unwraps to the namespace view.
+  const envelopeHarness = createResultEnvelopeHarness({
+    describe: envelopeDescribe,
+    update: async () => ({ ok: true, value: resultEnvelopeView }),
+  })
+  envelopeHarness.render()
+  await envelopeHarness.flushEffects()
+  const envelopePage = envelopeHarness.render()
+  const envelopeText = collectText(envelopePage)
+  assert.match(envelopeText, /已启用：下次启动会恢复上次关闭时的窗口大小/)
+  assert.doesNotMatch(envelopeText, /设置里没有/, 'RemoteResult envelope is unwrapped before finding the namespace')
+
+  // update() success envelope resolves the volatile switch and refreshes the view.
+  let updateArgs = null
+  const updateHarness = createResultEnvelopeHarness({
+    describe: envelopeDescribe,
+    update: async (...args) => {
+      updateArgs = args
+      return { ok: true, value: resultEnvelopeView }
+    },
+  })
+  updateHarness.render()
+  await updateHarness.flushEffects()
+  const beforeUpdate = updateHarness.render()
+  findButton(beforeUpdate, '重新启用')[0].props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 450))
+  assert.equal(updateArgs?.length, 3, 'settings.update still receives expectedRevision as the 3rd argument')
+  assert.equal(updateArgs?.[1]?.reapplyNow, true)
+  assert.doesNotMatch(collectText(updateHarness.render()), /操作失败/, 'successful update envelope is not treated as an error')
+
+  // update() failure envelope surfaces the remote error instead of silently succeeding.
+  const failHarness = createResultEnvelopeHarness({
+    describe: envelopeDescribe,
+    update: async () => ({ ok: false, error: { code: 'settings/conflict', message: 'settings/conflict: stale revision' } }),
+  })
+  failHarness.render()
+  await failHarness.flushEffects()
+  findButton(failHarness.render(), '重新启用')[0].props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.match(collectText(failHarness.render()), /操作失败：settings\/conflict: stale revision/)
+
+  // describe() failure envelope becomes a readable error.
+  const describeFailHarness = createResultEnvelopeHarness({
+    describe: async () => ({ ok: false, error: { code: 'gateway/carrier-lost', message: 'gateway/carrier-lost: offline' } }),
+    update: async () => ({ ok: true, value: resultEnvelopeView }),
+  })
+  describeFailHarness.render()
+  await describeFailHarness.flushEffects()
+  assert.match(collectText(describeFailHarness.render()), /读取状态失败：gateway\/carrier-lost: offline/)
+  pass()
+
   // 5. resetGeometry & reset_geometry tool action
   const resetBundle = path.join(root, 'Reset.app')
   const stateFile = path.join(root, 'userData', 'desktop', 'window-state.json')

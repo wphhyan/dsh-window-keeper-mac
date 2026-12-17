@@ -522,7 +522,7 @@ window.__ModuleLoader__.load({
           return
         }
         try {
-          const described = await settings.describe()
+          const described = unwrapRemote(await settings.describe())
           const view = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
           if (view === undefined) {
             onError(fmt(t('errNoNamespace'), { ns: NS }))
@@ -533,6 +533,25 @@ window.__ModuleLoader__.load({
           onError(fmt(t('errReadStatus'), { error: error?.message ?? error }))
         }
       }
+    }
+
+    /**
+     * Unwrap the DSH 0.3 gateway RemoteResult (`{ ok, value }` / `{ ok, error }`).
+     * Older hosts and test doubles may return the raw value instead.
+     * @param {unknown} result - result of a remote call.
+     * @returns {unknown} the value, or the raw result when it is not a RemoteResult.
+     */
+    function unwrapRemote(result) {
+      if (result !== null && typeof result === 'object' && typeof result.ok === 'boolean') {
+        if (!result.ok) {
+          const error = result.error
+          throw error instanceof Error
+            ? error
+            : new Error(typeof error?.message === 'string' ? error.message : String(error ?? 'remote call failed'))
+        }
+        if ('value' in result) return result.value
+      }
+      return result
     }
 
     /**
@@ -594,7 +613,7 @@ window.__ModuleLoader__.load({
         }
         if (mountedRef.current) setActiveOp(opName)
         try {
-          await settings.update(NS, patch, undefined)
+          unwrapRemote(await settings.update(NS, patch, undefined))
           const waitKey = patch.reapplyNow === true
             ? 'reapplyNow'
             : patch.revertNow === true
@@ -607,7 +626,7 @@ window.__ModuleLoader__.load({
               await new Promise(resolve => setTimeout(resolve, 300))
               if (!mountedRef.current) return
               try {
-                const described = await settings.describe()
+                const described = unwrapRemote(await settings.describe())
                 const next = (described?.namespaces ?? []).find(entry => entry?.ns === NS)
                 if (next !== undefined && next?.value?.[waitKey] === false) {
                   if (mountedRef.current) {
