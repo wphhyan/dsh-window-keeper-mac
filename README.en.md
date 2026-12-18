@@ -4,8 +4,9 @@
 
 Remember the DeepSeek Harness desktop window size on macOS: it restores the geometry you left behind on the next launch, and after a DSH upgrade replaces the app bundle, one switch in settings re-applies the support patch.
 
+[![npm](https://img.shields.io/npm/v/dsh-window-keeper-mac)](https://www.npmjs.com/package/dsh-window-keeper-mac)
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
-![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.1-4B6BFB)
+![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.1%20~%200.3.x-4B6BFB)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 ## The problem
@@ -19,9 +20,9 @@ So this plugin does the only thing that works without system permissions: it kee
 - **Restore**: on every launch, the saved normal bounds and maximized flag are applied before the window is created, so there is no "small window first, then jumps" flash. Saves are debounced on move/resize/maximize and captured immediately on close and quit; macOS fullscreen never overwrites normal bounds, and the titlebar is verified to sit within a visible work area.
 - **Detect**: after a DSH upgrade replaces `app.asar`, the settings status line says the patch is gone (and from which version it disappeared).
 - **Re-apply**: in **Settings → Window memory**, click **Re-enable** (or toggle `reapplyNow`). The patch is rebuilt from the live `lib/main.js` inside a dedicated Worker Thread (keeping the DSH host event loop responsive), verified, installed, and the status says a restart is needed; you can also toggle **Auto re-apply after upgrade** (`autoReapply`) right on the page. Top-level `width` and `height` inside `BrowserWindow` options are matched independently of property order.
-- **Multi-display profiles**: remembers independent window geometry per connected display topology (e.g. laptop-only vs. docked external monitor) with automatic fallback to legacy single-profile files.
-- **Smooth patch upgrades**: detects installed patch version (e.g. v1 → v2) and upgrades directly from the pristine backup in one atomic swap via the **Update patch** button.
-- **Enhanced Settings UI**: semantic status badge (green/yellow/red), structured detail rows, one-click **Clear saved size** (`resetGeometryNow`), **Copy diagnostics**, and automatic Simplified Chinese / English localization.
+- **Multi-display profiles**: remembers independent window geometry per connected display topology (up to 8 layouts kept, minimum recorded size `520×600`; e.g. laptop-only vs. docked external monitor) with automatic fallback to legacy single-profile files.
+- **Smooth patch upgrades**: detects installed patch version (e.g. v1/v2 → v3) and upgrades directly from the pristine backup in one atomic swap via the **Update patch** button.
+- **Enhanced Settings UI**: semantic status badge (green/yellow/red), structured detail rows (including **Saved at** and local-time **Last restore**), dedicated DSH 0.3 settings sidebar icon, host-backed **Refresh** (`refreshNow`), one-click **Clear saved size** (`resetGeometryNow`), and **Copy diagnostics** (includes `pluginVersion`, redacts `/Users/<name>` to `~`, and surfaces clipboard errors), with automatic Simplified Chinese / English localization.
 - **Verify**: the rebuilt archive is read back with **Electron's own asar reader** (not the plugin's parser), and after the rename its SHA-256 is compared with the staged file, rolling back automatically from backup if the post-rename digest ever mismatches.
 - **Revert**: `revertNow` (or **Restore official bundle**), or the `window_keeper` tool with `action: "revert"`, restores the pristine `app.asar` this plugin saved. Restores are refused when the backup no longer matches the running version.
 
@@ -37,7 +38,7 @@ dsh plugin --profile desktop add dsh-window-keeper-mac
 dsh plugin --profile desktop add github:wphhyan/dsh-window-keeper-mac
 ```
 
-The desktop app also accepts a local directory through **Plugins → Add plugin**.
+The desktop app also accepts a local directory through **Plugins → Add plugin**. After upgrading to `1.0.8` from patch v2, open **Settings → Window memory**, click **Update patch** to upgrade smoothly to v3, and restart with `⌘Q`.
 
 ## Settings
 
@@ -50,16 +51,16 @@ The desktop app also accepts a local directory through **Plugins → Add plugin*
 | `resetGeometryNow` | Clear saved geometry switch. Removes `window-state.json` and writes a `.reset` marker (never touches `app.asar`) so normal quit will not re-save the current frame; the next launch uses default dimensions (requires patch v3). |
 | `refreshNow` | Refresh switch. Triggers the host to re-inspect the app bundle and saved geometry from disk, then resets automatically. |
 | `autoReapply` | Off by default; can be toggled directly in the UI. When on, a launch that finds the patch missing re-applies it automatically (a restart is still needed). |
-| `status` / `details` | Read-only outcome line and geometry summary (saved bounds, last restore, backup). |
+| `status` / `details` / `statusData` | Read-only outcome line and geometry summary (saved bounds, last restore, backup); `statusData` is the structured JSON rendered by the settings UI. |
 | `appPath` | Bundle path; empty means autodetect from the running executable. |
 
 The `window_keeper` tool offers the same operations to the agent: `status`, `apply`, `revert`, `reset_geometry`.
 
 ## Safety and what it changes
 
-- It writes **only** `Contents/Resources/app.asar`, and only when you turn a switch on, or when `autoReapply` is on and the patch is missing.
+- Inside the app bundle it modifies **only** `Contents/Resources/app.asar` (plus its sibling backup and staging temp files), and only when you turn a switch on or when `autoReapply` is on and the patch is missing. At runtime it also stores `window-state.json`, `window-state.json.reset` (reset marker), and `window-state.log` under user data, plus `state.json` and `debug.log` under plugin data.
 - **Only the bundle this app currently runs from can be patched**: an `appPath` pointing at another Electron app is refused, so the plugin cannot modify a different installation.
-- Before the first install it checks for roughly 2× archive free space and atomically writes `app.asar.window-keeper.bak` (`fsync` + rename). A backup from another version is never used to overwrite a newer build.
+- Before the first install it checks for free disk space (64 MB on macOS APFS with copy-on-write, or `2 × archive size + 64 MB` on non-APFS / streaming-copy fallback) and atomically writes `app.asar.window-keeper.bak` (`fsync` + rename). A backup from another version is never used to overwrite a newer build.
 - The write goes to a sibling staging archive, is verified, and is then renamed into place atomically. On macOS APFS volumes, copy-on-write cloning rewrites only the 6 MB header and 1 MB `lib/main.js` (with automatic streaming-copy fallback on other filesystems). Staging files are cleaned up on failure, and a post-rename verification mismatch automatically attempts rollback from the backup.
 - Verified on install: `node --check` syntax, exactly one patch region, every other archive entry byte-identical, Electron's reader opens the staged archive, and the post-rename SHA-256 matches.
 - Rollback at any time:
@@ -91,11 +92,18 @@ See [docs/UPSTREAM-IPC.md](docs/UPSTREAM-IPC.md) for the desktop API this plugin
 npm test
 ```
 
-Exercises the patch engine, Worker Thread offloading, injected main-process behavior, host controller, localized UI, and status/state checks: deterministic patch output, order-independent `width`/`height` matching, tail-positioned `lib/main.js`, zero-slack archives (with and without `integrity`), backup rotation/pruning, regex and template-literal edge cases, `asar` bounds and symlink guards, Worker non-blocking execution, plus `state`/`status`/`region`/`controller` and `client` behavior suites. Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
+Exercises the patch engine, Worker Thread offloading, injected main-process behavior, host controller, localized UI, and status/state checks: deterministic patch output, order-independent `width`/`height` matching, tail-positioned `lib/main.js`, zero-slack archives (with and without `integrity`), backup rotation/pruning, regex and template-literal edge cases, `asar` bounds and symlink guards, Worker non-blocking execution, `.reset` marker suppression on quit, `refreshNow` host re-inspection, diagnostic path redaction and clipboard error handling, plus `state`/`status`/`region`/`controller` and `client` behavior suites (36 checks total). Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
 
 ## Requirements
 
 - DSH Desktop for macOS, `0.2.2-rc.1` through `0.3.x` (`engines.dsh`; from 0.3 the page appears in **Settings → Window memory** as well as the plugin detail page). Node 22+ is only needed for local development and tests.
+
+## Related docs
+
+- [Changelog](CHANGELOG.md)
+- [Detailed plugin guide (zh-CN)](docs/DETAIL.md)
+- [Contributing (zh-CN)](CONTRIBUTING.md)
+- [Upstream window-geometry IPC proposal](docs/UPSTREAM-IPC.md)
 
 ## License
 

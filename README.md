@@ -4,8 +4,9 @@
 
 让 macOS 上的 DSH 桌面版记住主窗口尺寸：下次启动恢复上次关闭时的几何；DSH 升级覆盖应用包后，在设置里点一个开关就能重新启用支持补丁。
 
+[![npm](https://img.shields.io/npm/v/dsh-window-keeper-mac)](https://www.npmjs.com/package/dsh-window-keeper-mac)
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
-![DSH](https://img.shields.io/badge/DSH-%E2%89%A50.2.2--rc.1-4B6BFB)
+![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.1%20~%200.3.x-4B6BFB)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 ## 为什么需要补丁
@@ -19,9 +20,9 @@ DSH 桌面壳创建主窗口时把几何写死、也从不记录，所以每次�
 - **恢复**：每次启动在创建窗口之前应用上次的普通窗口尺寸与最大化标记，不会先弹小窗再跳；移动/缩放/最大化去抖保存，关窗与退出立即落盘；全屏状态不覆盖正常尺寸，且校验标题栏位于可见工作区内。
 - **检测**：DSH 升级替换 `app.asar` 后，设置里的状态行会说明补丁已不在（以及上次是哪个版本）。
 - **重打**：在 **设置 → 窗口记忆** 打开 `reapplyNow`（或点击「重新启用」按钮），插件从当前 `lib/main.js` 重建补丁（在独立 Worker Thread 中异步执行、不阻塞桌面端主事件循环）、校验、安装，并提示需要重启；也支持直接勾选「升级覆盖后自动重打补丁」（`autoReapply`）。`BrowserWindow` 的 `width` 与 `height` 按顶层属性各自独立匹配，不受属性顺序影响。
-- **多屏独立记忆**：按当前连接的显示器拓扑（分辨率与坐标布局）分别保存和恢复窗口尺寸，笔记本独显与外接 4K 双屏切换互不串位；完全兼容旧版单屏存档。
-- **平滑补丁升级**：自动识别已安装补丁版本（如 v1 → v2），有新版补丁时主按钮自动显示「更新补丁」，直接从官方备份一步原子升级，无需手动还原再重打。
-- **设置页增强**：语义状态徽章（绿/黄/红）、结构化明细键值行、一键「清除记忆尺寸」（`resetGeometryNow`）与「复制诊断」按钮，支持简体中文与英文自动切换。
+- **多屏独立记忆**：按当前连接的显示器拓扑（分辨率与坐标布局）分别保存和恢复窗口尺寸，最多保留 8 套布局，最小记录尺寸 `520×600`；笔记本独显与外接 4K 双屏切换互不串位，完全兼容旧版单屏存档。
+- **平滑补丁升级**：自动识别已安装补丁版本（如 v1/v2 → v3），有新版补丁时主按钮自动显示「更新补丁」，直接从官方备份一步原子升级，无需手动还原再重打。
+- **设置页增强**：语义状态徽章（绿/黄/红）、结构化明细键值行（含「保存时间」与转为本地时间的「最近恢复」）、DSH 0.3 设置侧栏专属图标、触发宿主重检磁盘的「刷新」（`refreshNow`）、一键「清除记忆尺寸」（`resetGeometryNow`）与「复制诊断」（附带插件版本号并自动将 `/Users/<用户名>` 脱敏为 `~`，写入失败时展示错误提示），支持简体中文与英文自动切换。
 - **校验**：用 **Electron 自己的 asar 读取器**（不是本插件自己的解析器）复核临时归档；rename 之后再比对整包 SHA-256，写后不一致时尝试从备份自动回滚。
 - **还原**：`revertNow`（或「还原官方包」按钮），或工具 `window_keeper` 的 `action: "revert"`，把本插件保存的官方 `app.asar` 放回；备份与当前版本不匹配时拒绝还原。
 
@@ -37,7 +38,7 @@ dsh plugin --profile desktop add dsh-window-keeper-mac
 dsh plugin --profile desktop add github:wphhyan/dsh-window-keeper-mac
 ```
 
-桌面版也可以在 **插件 → 添加插件** 里选择本地目录。
+桌面版也可以在 **插件 → 添加插件** 里选择本地目录。从旧版本升级到 `1.0.8` 后，如原为补丁 v2，请前往 **设置 → 窗口记忆** 点击 **「更新补丁」** 平滑升级至 v3，再按 `⌘Q` 重启生效。
 
 ## 设置
 
@@ -50,16 +51,16 @@ dsh plugin --profile desktop add github:wphhyan/dsh-window-keeper-mac
 | `resetGeometryNow` | 清除记忆尺寸开关。打开后立即清除 `window-state.json` 并写入 `.reset` 标记（不触碰 `app.asar`），防止正常退出时把当前尺寸写回，下次启动恢复默认尺寸（需补丁 v3）。 |
 | `refreshNow` | 刷新开关。打开后触发宿主重新检测应用包与存档状态，完成后自动复位。 |
 | `autoReapply` | 默认关。可在设置页直接勾选；打开后，启动时若发现补丁缺失会自动重打（仍需重启生效）。 |
-| `status` / `details` | 只读：最近一次结果、存档尺寸、最近一次恢复、可回滚备份。 |
+| `status` / `details` / `statusData` | 只读：最近一次结果、存档尺寸、最近一次恢复与可回滚备份；`statusData` 为供设置页按语言渲染的结构化 JSON。 |
 | `appPath` | 应用包路径；留空则从运行中的可执行文件自动定位。 |
 
 工具 `window_keeper` 向 agent 提供同样的操作：`status`、`apply`、`revert`、`reset_geometry`。
 
 ## 安全性与它改了什么
 
-- 只写 `Contents/Resources/app.asar`，且只在你打开开关时（或 `autoReapply` 打开且补丁缺失时）才写。
+- 在应用包内只修改 `Contents/Resources/app.asar`（并保留同级备份与临时暂存文件），且只在你打开开关或 `autoReapply` 开启且补丁缺失时才写。运行期另在用户数据目录写入 `window-state.json`、`window-state.json.reset`（清除记忆标记）、`window-state.log`，在插件数据目录写入 `state.json` 与 `debug.log`。
 - **只允许操作当前运行的这个应用包**：`appPath` 指向别的 Electron 应用时会被拒绝，不会去改别人的安装。
-- 首次安装前先检查约 2 倍归档大小的可用磁盘空间，再经临时文件 + `fsync` + rename 原子保存 `app.asar.window-keeper.bak`；别的版本的备份绝不会被用来覆盖新版本。
+- 首次安装前先检查可用磁盘空间（macOS APFS copy-on-write 模式下仅需 64 MB，非 APFS 或回退流式拷贝时需 `2 × 归档大小 + 64 MB`），再经临时文件 + `fsync` + rename 原子保存 `app.asar.window-keeper.bak`；别的版本的备份绝不会被用来覆盖新版本。
 - 写入走同目录临时归档 → 校验 → 原子 rename；在 macOS APFS 卷上利用 copy-on-write 克隆仅重写 6 MB header 与 1 MB `lib/main.js`（并支持自动回退流式拷贝）；中途崩溃最多留下一个临时文件，失败时清理临时归档，写后异常自动尝试从备份回滚。
 - 安装时校验：`node --check` 语法、注入区恰好 1 处、除 `lib/main.js` 外所有条目逐字节一致、Electron 读取器能打开临时归档、rename 后 SHA-256 与暂存文件一致。
 - 随时回滚：
@@ -91,11 +92,18 @@ Windows 上的同类插件用一个小辅助进程监视并调整窗口；macOS 
 npm test
 ```
 
-覆盖补丁引擎、Worker 异步重打包、主进程注入行为、宿主队列与双语 UI 的完整单测：打补丁确定性、独立 `width`/`height` 顺序匹配、`lib/main.js` 位于归档末尾、0-slack 归档（含/不含 `integrity`）、备份轮转与清理、正则/模板字面量边界、`asar` 越界与符号链接拦截、`Worker` 非阻塞与错误码透传、`state`/`status`/`region`/`controller` 与 `client` 测试。执行 `ELECTRON_RUN_AS_NODE=1 <Electron 可执行文件> test/patch.test.mjs` 可额外走 Electron 自己的 asar 读取器。
+覆盖补丁引擎、Worker 异步重打包、主进程注入行为、宿主队列与双语 UI 的完整单测：打补丁确定性、独立 `width`/`height` 顺序匹配、`lib/main.js` 位于归档末尾、0-slack 归档（含/不含 `integrity`）、备份轮转与清理、正则/模板字面量边界、`asar` 越界与符号链接拦截、`Worker` 非阻塞与错误码透传、`.reset` 标记防退出写回、`refreshNow` 真实刷新、诊断路径脱敏与剪贴板错误提示，以及 `state`/`status`/`region`/`controller` 与 `client` 行为测试（共 36 项检查）。执行 `ELECTRON_RUN_AS_NODE=1 <Electron 可执行文件> test/patch.test.mjs` 可额外走 Electron 自己的 asar 读取器。
 
 ## 环境要求
 
 - macOS 上的 DSH 桌面版 `0.2.2-rc.1 ～ 0.3.x`（`engines.dsh`；0.3 起可从「设置 → 窗口记忆」直接打开，也在插件详情页里显示）。本地开发与测试需 Node 22+。
+
+## 相关文档
+
+- [更新日志](CHANGELOG.md)
+- [插件详情说明](docs/DETAIL.md)
+- [参与开发与发布规范](CONTRIBUTING.md)
+- [上游窗口几何接口提案](docs/UPSTREAM-IPC.md)
 
 ## 许可
 
