@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { REGION } from '../lib/region.js'
+import { PATCH_VERSION, REGION, RESET_MARKER_SUFFIX } from '../lib/region.js'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'window-keeper-region-test-'))
 const moduleFile = path.join(root, 'region-harness.mjs')
@@ -165,13 +165,33 @@ try {
   const restoredDocked = readWindowState(multiFile)
   assert.deepEqual(restoredDocked, { x: 1700, y: 120, width: 2200, height: 1400, maximized: true })
   const savedDoc = JSON.parse(fs.readFileSync(multiFile, 'utf8'))
-  assert.equal(savedDoc.version, 2, 'saves v2 schema')
+  assert.equal(savedDoc.version, PATCH_VERSION, 'saves current PATCH_VERSION schema')
   assert.equal(Object.keys(savedDoc.profiles).length, 2, 'preserves both display profiles')
   // Legacy v1 file without profiles still restores cleanly
   const legacyFile = path.join(userData, 'desktop', 'legacy-v1.json')
   fs.writeFileSync(legacyFile, JSON.stringify({ version: 1, bounds: { x: 50, y: 50, width: 1100, height: 750 }, maximized: false }))
   displays = laptopOnly
   assert.deepEqual(readWindowState(legacyFile), { x: 50, y: 50, width: 1100, height: 750, maximized: false })
+  pass()
+
+  // 6. Reset sentinel blocks close/before-quit/resize saves and is consumed on next readWindowState
+  const resetFile = path.join(userData, 'desktop', 'reset-state.json')
+  const resetMarker = `${resetFile}${RESET_MARKER_SUFFIX}`
+  const resetWin = new MockWindow({ x: 300, y: 200, width: 1440, height: 900 })
+  observeWindowState(resetWin, resetFile, undefined)
+  resetWin.emit('close')
+  assert.equal(fs.existsSync(resetFile), true, 'close writes geometry before reset')
+  fs.rmSync(resetFile, { force: true })
+  fs.writeFileSync(resetMarker, '2026-12-18T00:00:00.000Z\n')
+  resetWin.emit('close')
+  mockApp.emit('before-quit')
+  assert.equal(fs.existsSync(resetFile), false, 'reset marker blocks close/before-quit re-save')
+  assert.equal(fs.existsSync(resetMarker), true, 'reset marker persists until next launch')
+  assert.equal(readWindowState(resetFile), undefined, 'next launch skips restore when reset marker exists')
+  assert.equal(fs.existsSync(resetMarker), false, 'readWindowState consumes reset marker')
+  resetWin.emit('close')
+  assert.equal(fs.existsSync(resetFile), true, 'saves resume normally once reset marker is consumed')
+  resetWin.emit('closed')
   pass()
 
   console.log(`ok: ${checks} region behavior checks passed`)

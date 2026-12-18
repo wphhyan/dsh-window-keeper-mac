@@ -15,7 +15,7 @@ GitHub Releases 的**标题与正文一律使用简体中文**：
 ## 测试
 
 ```sh
-node test/patch.test.mjs
+npm test
 # 走 Electron 自己的 asar 读取器：
 ELECTRON_RUN_AS_NODE=1 "<Electron 可执行文件>" test/patch.test.mjs
 ```

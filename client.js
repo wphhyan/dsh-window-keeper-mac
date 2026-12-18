@@ -29,13 +29,14 @@ window.__ModuleLoader__.load({
         badgeAbsent: '未启用',
         badgeError: '需核对',
         rowSavedSize: '存档尺寸',
+        rowSavedAt: '保存时间',
         rowProfiles: '多屏配置',
         rowProfilesValue: '{count} 套布局',
         rowLastRestore: '最近恢复',
         rowPatchVersion: '补丁版本',
         rowPatchVersionValue: 'v{installed}（最新 v{latest}）',
         rowPatchNone: '未安装（最新 v{latest}）',
-        rowBackup: '官方备份',
+        rowBackup: '备份',
         summaryEnabledOutdated: '已启用（有新版补丁 v{latest} 可升级）：当前为 v{installed}，点击「更新补丁」即可平滑升级。',
         actUpgradeOk: '已将 {version} 补丁从 v{fromVersion} 升级至 v{toVersion}，⌘Q 重启后生效',
         actResetGeometryOk: '已清除保存的窗口尺寸与多屏配置，下次启动将使用默认尺寸',
@@ -52,6 +53,8 @@ window.__ModuleLoader__.load({
         errReadStatus: '读取状态失败：{error}',
         errNoSettingsUpdate: '客户端拿不到 ctx.remote.settings，无法执行操作。',
         errActionFailed: '操作失败：{error}',
+        errCopyFailed: '复制诊断失败：{error}',
+        errClipboardUnavailable: '当前环境不支持自动复制到剪贴板。',
         summaryNotFound: '未找到 DeepSeek Harness 桌面应用包，当前环境可能是 Web 或源码运行。',
         summaryEnabledPending: '已启用，需重启生效：补丁刚写入应用包，当前进程仍在用旧代码。',
         summaryEnabled: '已启用：下次启动会恢复上次关闭时的窗口大小。',
@@ -125,13 +128,14 @@ window.__ModuleLoader__.load({
         badgeAbsent: 'Disabled',
         badgeError: 'Incompatible',
         rowSavedSize: 'Saved size',
+        rowSavedAt: 'Saved at',
         rowProfiles: 'Display profiles',
         rowProfilesValue: '{count} layout(s)',
         rowLastRestore: 'Last restore',
         rowPatchVersion: 'Patch version',
         rowPatchVersionValue: 'v{installed} (latest v{latest})',
         rowPatchNone: 'Not installed (latest v{latest})',
-        rowBackup: 'Official backup',
+        rowBackup: 'Backup',
         summaryEnabledOutdated: 'Enabled (patch v{latest} available): currently v{installed}; click Update patch to upgrade.',
         actUpgradeOk: 'Upgraded {version} patch from v{fromVersion} to v{toVersion}; restart with ⌘Q.',
         actResetGeometryOk: 'Cleared saved window geometry and display profiles; next launch will use defaults.',
@@ -148,6 +152,8 @@ window.__ModuleLoader__.load({
         errReadStatus: 'Failed to read status: {error}',
         errNoSettingsUpdate: 'ctx.remote.settings is unavailable; cannot perform this action.',
         errActionFailed: 'Operation failed: {error}',
+        errCopyFailed: 'Failed to copy diagnostics: {error}',
+        errClipboardUnavailable: 'Clipboard access is unavailable in this environment.',
         summaryNotFound: 'DeepSeek Harness desktop bundle not found (likely running in Web or headless mode).',
         summaryEnabledPending: 'Enabled (restart required): patch written to app bundle; running process still uses old code.',
         summaryEnabled: 'Enabled: window size and position will be restored on next launch.',
@@ -242,6 +248,7 @@ window.__ModuleLoader__.load({
       kvVal: { color: 'var(--dsw-alias-label-primary, inherit)', wordBreak: 'break-word' },
       label: { fontSize: '12px', letterSpacing: '0.02em', color: 'var(--dsw-alias-label-secondary, #888)' },
       status: { fontSize: '14px', lineHeight: 1.55, color: 'var(--dsw-alias-label-primary, inherit)' },
+      outcome: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary, #888)' },
       detail: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary, #888)' },
       summaryText: {
         fontSize: '12px',
@@ -284,15 +291,20 @@ window.__ModuleLoader__.load({
       },
       busy: { opacity: 0.55, cursor: 'default' },
       hint: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #888)' },
+      rawSummary: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary, #888)', cursor: 'pointer', userSelect: 'none' },
       error: { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-state-error-primary, #e5484d)' },
       pre: {
-        margin: 0,
-        padding: '8px 10px',
+        margin: '6px 0 0',
+        padding: '10px 12px',
         borderRadius: '8px',
-        background: 'var(--dsw-alias-bg-layer-2, rgba(128,128,128,0.1))',
+        border: '1px solid var(--dsw-alias-border-l1, rgba(128,128,128,0.22))',
+        background: 'var(--dsw-alias-bg-layer-1, rgba(0,0,0,0.18))',
         fontSize: '11px',
         lineHeight: 1.45,
-        overflowX: 'auto',
+        whiteSpace: 'pre-wrap',
+        overflowWrap: 'anywhere',
+        maxHeight: '320px',
+        overflowY: 'auto',
         color: 'var(--dsw-alias-label-secondary, #888)',
       },
     }
@@ -301,6 +313,22 @@ window.__ModuleLoader__.load({
       return String(template).replace(/\{(\w+)\}/g, (_match, key) => (
         vars[key] !== undefined && vars[key] !== null ? String(vars[key]) : ''
       ))
+    }
+
+    function formatIsoTime(iso, locale) {
+      const ms = Date.parse(iso)
+      return Number.isFinite(ms) ? new Date(ms).toLocaleString(locale) : iso
+    }
+
+    function sanitizeDiagnosticsValues(rawValues) {
+      const cloned = { ...rawValues }
+      if (cloned.statusData && typeof cloned.statusData === 'object' && typeof cloned.statusData.stateFilePath === 'string') {
+        cloned.statusData = {
+          ...cloned.statusData,
+          stateFilePath: cloned.statusData.stateFilePath.replace(/^\/Users\/[^/]+/, '~'),
+        }
+      }
+      return cloned
     }
 
     function formatPatchError(errorCode, errorParams, fallbackError, t) {
@@ -395,16 +423,16 @@ window.__ModuleLoader__.load({
      */
     function renderLocalized(statusDataJson, fallbackStatus, fallbackDetails, t) {
       if (typeof statusDataJson !== 'string' || statusDataJson === '') {
-        return { status: fallbackStatus, details: fallbackDetails, data: null, badge: null, rows: [] }
+        return { status: fallbackStatus, outcome: '', details: fallbackDetails, data: null, badge: null, rows: [] }
       }
       let data
       try {
         data = JSON.parse(statusDataJson)
       } catch {
-        return { status: fallbackStatus, details: fallbackDetails, data: null, badge: null, rows: [] }
+        return { status: fallbackStatus, outcome: '', details: fallbackDetails, data: null, badge: null, rows: [] }
       }
       if (!data || typeof data !== 'object' || typeof data.state !== 'string') {
-        return { status: fallbackStatus, details: fallbackDetails, data: null, badge: null, rows: [] }
+        return { status: fallbackStatus, outcome: '', details: fallbackDetails, data: null, badge: null, rows: [] }
       }
 
       let summary
@@ -419,7 +447,7 @@ window.__ModuleLoader__.load({
         } else if (data.patchOutdated) {
           summary = fmt(t('summaryEnabledOutdated'), {
             installed: data.installedPatchVersion ?? 1,
-            latest: data.latestPatchVersion ?? 2,
+            latest: data.latestPatchVersion ?? 3,
           })
           badge = { text: t('badgeOutdated'), tone: 'yellow' }
         } else {
@@ -448,9 +476,9 @@ window.__ModuleLoader__.load({
       const unpatchableNote = data.state === 'unpatchable' && tail === ''
         ? formatUnpatchableNotes(data.missingAnchorKeys, data.regionCount, data.mainHash, '', t)
         : ''
-      const suffix = tail || unpatchableNote
-      const fullStatus = `${head}${geometry}${suffix ? ` ${suffix}` : ''}`
-      const status = fullStatus.length <= 240 ? fullStatus : `${fullStatus.slice(0, 239)}…`
+      const outcome = tail || unpatchableNote
+      const baseStatus = `${head}${geometry}`
+      const status = baseStatus.length <= 240 ? baseStatus : `${baseStatus.slice(0, 239)}…`
 
       const parts = []
       if (data.saved) {
@@ -462,7 +490,7 @@ window.__ModuleLoader__.load({
         }
       }
       if (typeof data.lastRestore === 'string' && data.lastRestore !== '') {
-        parts.push(`${t('detailLastRestore')} ${data.lastRestore.split(' ')[0]}`)
+        parts.push(`${t('detailLastRestore')} ${formatIsoTime(data.lastRestore.split(' ')[0], t('dateLocale'))}`)
       }
       parts.push(fmt(t('detailRegions'), { count: data.regionCount ?? 0 }))
       parts.push(`${t('detailBackupLabel')} ${formatBackup(data.backup, t)}`)
@@ -472,12 +500,15 @@ window.__ModuleLoader__.load({
         const pos = data.saved.x !== null && data.saved.y !== null ? ` @ (${data.saved.x}, ${data.saved.y})` : ''
         const maxTag = data.saved.maximized ? ` (${t('detailMaximized')})` : ''
         rows.push({ key: t('rowSavedSize'), value: `${data.saved.width}×${data.saved.height}${pos}${maxTag}` })
+        if (typeof data.saved.atMs === 'number') {
+          rows.push({ key: t('rowSavedAt'), value: new Date(data.saved.atMs).toLocaleString(t('dateLocale')) })
+        }
       }
       if (typeof data.profileCount === 'number' && data.profileCount > 0) {
         rows.push({ key: t('rowProfiles'), value: fmt(t('rowProfilesValue'), { count: data.profileCount }) })
       }
       if (typeof data.lastRestore === 'string' && data.lastRestore !== '') {
-        rows.push({ key: t('rowLastRestore'), value: data.lastRestore.split(' ')[0] })
+        rows.push({ key: t('rowLastRestore'), value: formatIsoTime(data.lastRestore.split(' ')[0], t('dateLocale')) })
       }
       if (typeof data.latestPatchVersion === 'number') {
         const pv = data.installedPatchVersion > 0
@@ -487,7 +518,7 @@ window.__ModuleLoader__.load({
       }
       rows.push({ key: t('rowBackup'), value: formatBackup(data.backup, t) })
 
-      return { status, details: parts.join(' · '), data, badge, rows }
+      return { status, outcome, details: parts.join(' · '), data, badge, rows }
     }
 
     /** Format raw namespace values cleanly, expanding `statusData` JSON when valid. */
@@ -558,7 +589,7 @@ window.__ModuleLoader__.load({
      * Window memory page inside Settings → Window memory or Settings → Plugins.
      * @param {object} props - slot props plus the lazy remote resolver and the page view mode.
      */
-    function PageView({ remote, t, mode = 'page' }) {
+    function PageView({ remote, t, mode = 'page', fullWidth = false }) {
       const [view, setView] = useState(null)
       const [error, setError] = useState(null)
       const [activeOp, setActiveOp] = useState(null)
@@ -591,6 +622,14 @@ window.__ModuleLoader__.load({
       }, [load])
 
       const refreshView = async () => {
+        let canUpdate = false
+        try {
+          canUpdate = view !== null && typeof remote()?.settings?.update === 'function'
+        } catch {}
+        if (canUpdate) {
+          await write('refresh', { refreshNow: true })
+          return
+        }
         if (mountedRef.current) setActiveOp('refresh')
         try {
           await load()
@@ -620,7 +659,9 @@ window.__ModuleLoader__.load({
               ? 'revertNow'
               : patch.resetGeometryNow === true
                 ? 'resetGeometryNow'
-                : null
+                : patch.refreshNow === true
+                  ? 'refreshNow'
+                  : null
           if (waitKey !== null && typeof settings.describe === 'function') {
             for (let step = 0; step < 50 && mountedRef.current; step += 1) {
               await new Promise(resolve => setTimeout(resolve, 300))
@@ -653,6 +694,7 @@ window.__ModuleLoader__.load({
       const rawDetails = typeof values.details === 'string' ? values.details : ''
       const localized = renderLocalized(values.statusData, rawStatus, rawDetails, t)
       const status = localized.status
+      const outcome = localized.outcome
       const details = localized.details
       const badge = localized.badge
       const rows = localized.rows
@@ -664,23 +706,30 @@ window.__ModuleLoader__.load({
       const copyDiagnostics = async () => {
         try {
           const payload = JSON.stringify({
-            status,
+            pluginVersion: localized.data?.pluginVersion || null,
+            status: outcome ? `${status} · ${outcome}` : status,
             details,
-            values: formatRawValues(values),
+            values: sanitizeDiagnosticsValues(formatRawValues(values)),
           }, undefined, 2)
-          if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            await navigator.clipboard.writeText(payload)
-            if (mountedRef.current) {
-              setCopied(true)
-              setTimeout(() => { if (mountedRef.current) setCopied(false) }, 2000)
-            }
+          if (typeof navigator === 'undefined' || !navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+            if (mountedRef.current) setError(t('errClipboardUnavailable'))
+            return
           }
-        } catch {}
+          await navigator.clipboard.writeText(payload)
+          if (mountedRef.current) {
+            setError(null)
+            setCopied(true)
+            setTimeout(() => { if (mountedRef.current) setCopied(false) }, 2000)
+          }
+        } catch (caught) {
+          if (mountedRef.current) setError(fmt(t('errCopyFailed'), { error: caught?.message ?? String(caught) }))
+        }
       }
 
       // The plugin page asks for a one-liner before rendering the full form.
       if (mode === 'summary') {
-        return h('span', { style: styles.summaryText }, status === '' ? t('empty') : status)
+        const oneLine = status === '' ? t('empty') : (outcome ? `${status} · ${outcome}` : status)
+        return h('span', { style: styles.summaryText }, oneLine)
       }
 
       const badgeStyle = badge === null
@@ -690,13 +739,16 @@ window.__ModuleLoader__.load({
           ...(badge.tone === 'green' ? styles.badgeGreen : badge.tone === 'red' ? styles.badgeRed : styles.badgeYellow),
         }
 
-      return h('div', { style: styles.wrap },
+      const wrapStyle = fullWidth ? { ...styles.wrap, maxWidth: '100%' } : styles.wrap
+
+      return h('div', { style: wrapStyle },
         h('div', { style: styles.card },
           h('div', { style: styles.cardHeader },
             h('div', { style: styles.label }, t('status')),
             badge === null ? null : h('span', { style: badgeStyle }, badge.text),
           ),
           h('div', { style: styles.status }, status === '' ? t('empty') : status),
+          outcome ? h('div', { style: styles.outcome }, outcome) : null,
           rows.length > 0
             ? h('div', { style: styles.kvGrid },
               ...rows.flatMap(row => [
@@ -753,7 +805,7 @@ window.__ModuleLoader__.load({
         ),
         error === null ? null : h('div', { style: styles.error }, error),
         view === null ? null : h('details', {},
-          h('summary', { style: styles.hint }, t('raw')),
+          h('summary', { style: styles.rawSummary }, t('raw')),
           h('pre', { style: styles.pre }, JSON.stringify(formatRawValues(values), undefined, 2)),
         ),
       )
@@ -791,8 +843,8 @@ window.__ModuleLoader__.load({
         }, Section))
 
         // A bundle's own configuration also renders on its page under
-        // Settings → Plugins → Installed plugins; the key is the bundle name.
-        const BundleConfig = props => h(PageView, { remote, t, mode: props?.view })
+        // Plugins → Installed; the key is the bundle name.
+        const BundleConfig = props => h(PageView, { remote, t, mode: props?.view, fullWidth: true })
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config',
           key: 'dsh-window-keeper-mac',
@@ -806,6 +858,31 @@ window.__ModuleLoader__.load({
           order: 55,
           label: () => t('title'),
         }, Page))
+
+        // DSH 0.3 renders an optional monochrome icon beside the Settings sidebar item.
+        const SectionIcon = props => {
+          const size = typeof props?.size === 'number' ? props.size : 16
+          return h('svg', {
+            width: size,
+            height: size,
+            viewBox: '0 0 24 24',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.75,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': 'true',
+          },
+            h('rect', { x: 3, y: 4, width: 18, height: 16, rx: 2.5 }),
+            h('path', { d: 'M3 9h18' }),
+            h('path', { d: 'M13 17v-4h4' }),
+            h('path', { d: 'M13 13l4 4' }),
+          )
+        }
+        ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+          name: 'settings.section.icon',
+          id: 'window-keeper-mac',
+        }, SectionIcon))
       },
     }
   },

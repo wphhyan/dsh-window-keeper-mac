@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.8] - 2026-12-18
+
+### 修复
+
+- **清除记忆尺寸防退出写回（补丁 v3）**：执行「清除记忆尺寸」或 `window_keeper(action: "reset_geometry")` 时，除删除 `window-state.json` 外额外写入同级 `.reset` 标记文件；主进程补丁 v3 在检测到 `.reset` 时跳过后续 `close` / `before-quit` / 移动缩放保存，并在下次启动读取时自动消费该标记、恢复默认窗口尺寸。已有 v2 补丁用户可在设置页点击「更新补丁」平滑升级。
+- **「刷新」触发宿主真实重检**：新增 volatile 开关 `refreshNow`，设置页「刷新」按钮会触发宿主重新检查 `app.asar` 与 `window-state.json`（不再只读配置缓存），完成后自动复位。
+- **过滤无关插件的配置变更事件**：宿主机 `settings/document-updated` 监听现按自身命名空间 `id` 过滤，不再被其他插件的状态写入频繁触发无效刷新。
+
+### 优化
+
+- **时间与明细展示**：设置页与详情文本中的「最近恢复」统一格式化为本地时间；结构化卡片补齐「保存时间」行；备份行标签改为「备份」，避免与「官方备份 · 版本」文案重复。
+- **界面排版与图标**：插件详情页（`plugins.bundle.config`）配置区改为占满容器宽度；「命名空间原始值」区块补充边框、对比底色、自动换行与高度限制；操作反馈独立显示在状态行下方（单行摘要以 `·` 分隔）；为 DSH 0.3 设置侧栏注册专属单色图标（`settings.section.icon`）。
+- **复制诊断增强**：导出内容新增插件自身版本号 `pluginVersion`，并对 `stateFilePath` 中的本机用户名做 `~` 脱敏；剪贴板不可用或写入失败时向界面展示可读错误，不再静默吞错。
+- **发布包与文档同步**：将 `CHANGELOG.md` 加入 `package.json` 的 `files` 白名单；修正 `README.md`、`README.en.md`、`docs/DETAIL.md` 中 DSH 0.3 的插件入口路径（`插件 → 已安装 → 窗口记忆`），补全 `resetGeometryNow` / `refreshNow`、五个按钮与 `reset_geometry` 动作说明，并更新 `CONTRIBUTING.md` 测试命令为 `npm test`。
+
 ## [1.0.7] - 2026-12-17
 
 ### 文档

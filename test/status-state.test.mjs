@@ -157,6 +157,7 @@ try {
     execPath: unpatchableApp.execPath,
     state: {},
   })
+  assert.equal(bad.structured.pluginVersion, JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
   assert.equal(bad.state, 'unpatchable')
   assert.equal(bad.structured.missingAnchorKeys.includes('createWindow'), true)
   assert.match(bad.notes, /缺少锚点/)

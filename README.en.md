@@ -37,17 +37,18 @@ dsh plugin --profile desktop add dsh-window-keeper-mac
 dsh plugin --profile desktop add github:wphhyan/dsh-window-keeper-mac
 ```
 
-The desktop app also accepts a local directory through **Settings → Plugins → Add plugin**.
+The desktop app also accepts a local directory through **Plugins → Add plugin**.
 
 ## Settings
 
-**Settings → Window memory** (from 0.3; it also appears on the bundle's page under **Settings → Plugins → Installed plugins → dsh-window-keeper-mac**, and under **Settings → Plugins → Window memory** on 0.2):
+**Settings → Window memory** (from 0.3; it also appears on the bundle's page under **Plugins → Installed → Window memory**, and under **Settings → Plugins → Window memory** on 0.2):
 
 | Field | Meaning |
 | --- | --- |
 | `reapplyNow` | Re-enable switch. Applies the patch immediately; resets itself afterwards and writes the outcome to `status`. |
 | `revertNow` | Restore switch. Restores the saved pristine `app.asar`; resets itself. |
-| `resetGeometryNow` | Clear saved geometry switch. Removes `window-state.json` (never touches `app.asar`) so the next launch uses default dimensions. |
+| `resetGeometryNow` | Clear saved geometry switch. Removes `window-state.json` and writes a `.reset` marker (never touches `app.asar`) so normal quit will not re-save the current frame; the next launch uses default dimensions (requires patch v3). |
+| `refreshNow` | Refresh switch. Triggers the host to re-inspect the app bundle and saved geometry from disk, then resets automatically. |
 | `autoReapply` | Off by default; can be toggled directly in the UI. When on, a launch that finds the patch missing re-applies it automatically (a restart is still needed). |
 | `status` / `details` | Read-only outcome line and geometry summary (saved bounds, last restore, backup). |
 | `appPath` | Bundle path; empty means autodetect from the running executable. |

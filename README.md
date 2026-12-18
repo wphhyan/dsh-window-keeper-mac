@@ -37,17 +37,18 @@ dsh plugin --profile desktop add dsh-window-keeper-mac
 dsh plugin --profile desktop add github:wphhyan/dsh-window-keeper-mac
 ```
 
-桌面版也可以在 **设置 → 插件 → 添加插件** 里选择本地目录。
+桌面版也可以在 **插件 → 添加插件** 里选择本地目录。
 
 ## 设置
 
-**设置 → 窗口记忆**（0.3 起；同时也出现在「设置 → 插件 → 已安装插件 → dsh-window-keeper-mac」的插件详情页；0.2 为「设置 → 插件 → 窗口记忆」）：
+**设置 → 窗口记忆**（0.3 起；同时也出现在侧边栏 **插件 → 已安装 → 窗口记忆** 的插件详情页；0.2 为「设置 → 插件 → 窗口记忆」）：
 
 | 字段 | 含义 |
 | --- | --- |
 | `reapplyNow` | 重新启用开关。打开后立即打补丁，结束（成功或失败）自动复位，结果写入 `status`。 |
 | `revertNow` | 还原开关。打开后立即还原官方 `app.asar`，结束后自动复位。 |
-| `resetGeometryNow` | 清除记忆尺寸开关。打开后立即清除 `window-state.json`（不触碰 `app.asar`），下次启动恢复默认尺寸。 |
+| `resetGeometryNow` | 清除记忆尺寸开关。打开后立即清除 `window-state.json` 并写入 `.reset` 标记（不触碰 `app.asar`），防止正常退出时把当前尺寸写回，下次启动恢复默认尺寸（需补丁 v3）。 |
+| `refreshNow` | 刷新开关。打开后触发宿主重新检测应用包与存档状态，完成后自动复位。 |
 | `autoReapply` | 默认关。可在设置页直接勾选；打开后，启动时若发现补丁缺失会自动重打（仍需重启生效）。 |
 | `status` / `details` | 只读：最近一次结果、存档尺寸、最近一次恢复、可回滚备份。 |
 | `appPath` | 应用包路径；留空则从运行中的可执行文件自动定位。 |

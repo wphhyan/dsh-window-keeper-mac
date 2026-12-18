@@ -47,6 +47,8 @@ export const Config = z.object({
     .description('「还原」开关：打开后立即还原本插件保存的官方 app.asar，完成或失败后自动关闭。'),
   resetGeometryNow: z.boolean().default(false).volatile()
     .description('「清除记忆尺寸」开关：打开后立即清除已保存的窗口尺寸存档，完成后自动关闭。'),
+  refreshNow: z.boolean().default(false).volatile()
+    .description('「刷新」开关：打开后立即重新检测应用包与窗口尺寸存档状态，完成后自动关闭。'),
   status: z.string().default('').volatile()
     .description('只读（由插件写回，手改会被下一次刷新覆盖）：最近一次检查或操作的结果。'),
   details: z.string().default('').volatile()
@@ -128,7 +130,11 @@ export function apply(ctx, config) {
   })
 
   ctx.on('loader/volatile-update', () => schedule('switch'))
-  ctx.on('settings/document-updated', () => schedule('settings'))
+  ctx.on('settings/document-updated', id => {
+    const ownId = ctx.fiber?.entry?.options?.id ?? name
+    if (id !== undefined && id !== ownId) return
+    schedule('settings')
+  })
 
   const initial = setTimeout(() => {
     void controller.refresh('activate')

@@ -260,7 +260,11 @@ try {
     }
     assert.equal(Array.isArray(factoryMod.inject) && factoryMod.inject.includes('slots') && factoryMod.inject.includes('remote') && factoryMod.inject.includes('remote.settings'), true, 'client plugin declares slots, remote, and remote.settings in inject')
     factoryMod.apply(ctxStub)
-    assert.equal(registeredSlots.length, 3, 'registers settings.section, plugins.bundle.config, and settings.plugins.tab')
+    assert.equal(registeredSlots.length, 4, 'registers settings.section, plugins.bundle.config, settings.plugins.tab, and settings.section.icon')
+    assert.equal(registeredSlots[3].meta.name, 'settings.section.icon')
+    assert.equal(registeredSlots[3].meta.id, 'window-keeper-mac')
+    const iconEl = registeredSlots[3].component({ size: 16 })
+    assert.equal(iconEl.type, 'svg', 'section icon renders an inline svg')
     const sectionComp = registeredSlots[0].component
     const bundleComp = registeredSlots[1].component
     idx = 0
@@ -311,7 +315,7 @@ try {
     }),
   }, 'revert')
   const enText = collectText(enUnpatchable.pageTree)
-  assert.match(enText, /Incompatible: main process structure does not match expected anchors\. \(0\.4\.0\) Patch failed: insufficient disk space \(need ~500 MB, 120 MB available\)/)
+  assert.match(enText, /Incompatible: main process structure does not match expected anchors\. \(0\.4\.0\) \| Patch failed: insufficient disk space \(need ~500 MB, 120 MB available\)/)
   assert.equal(/[\u4e00-\u9fff]/.test(enText.split('Raw namespace values')[0]), false, 'zero Chinese characters leak into English UI')
 
   const enButtons = collectButtons(enUnpatchable.pageTree)
@@ -362,7 +366,7 @@ try {
   pass()
 
   // 4b. DSH 0.3 gateway RemoteResult envelope for settings.describe/update
-  function createResultEnvelopeHarness({ describe, update }) {
+  function createResultEnvelopeHarness({ describe, update, clipboard }) {
     let loaded = null
     const hookState = []
     let hookIndex = 0
@@ -383,6 +387,7 @@ try {
     }
     const context = {
       window: { __ModuleLoader__: { load(mod) { loaded = mod } } },
+      navigator: clipboard === undefined ? undefined : { clipboard },
       setTimeout,
       clearTimeout,
     }
@@ -421,7 +426,13 @@ try {
       for (const effect of batch) effect()
       await new Promise(resolve => setTimeout(resolve, 0))
     }
-    return { render, flushEffects }
+    const Bundle = registeredSlots[1].component
+    const renderBundle = (view = 'full') => {
+      hookIndex = 0
+      const element = Bundle({ view })
+      return element.type(element.props)
+    }
+    return { render, renderBundle, flushEffects }
   }
 
   function findButton(node, label, out = []) {
@@ -532,6 +543,102 @@ try {
   const resetOut = await resetCtrl.executeToolAction('reset_geometry')
   assert.deepEqual(Object.keys(resetOut).sort(), [...REPORT_FIELDS].sort(), 'reset_geometry output strictly matches REPORT_FIELDS')
   assert.equal(fs.existsSync(stateFile), false, 'window-state.json removed by reset_geometry')
+  assert.equal(fs.existsSync(`${stateFile}.reset`), true, 'reset_geometry writes .reset sentinel marker')
+  pass()
+
+  // 6. refreshNow switch reset, client refresh button, local time, saved-at row, copyDiagnostics redaction & error
+  const cfgRefresh = { appPath: '', autoReapply: false, reapplyNow: false, revertNow: false, resetGeometryNow: false, refreshNow: true, status: '', details: '', statusData: '' }
+  const refreshCtrl = createHostController({
+    execPath: path.join(resetBundle, 'Contents', 'MacOS', 'DeepSeek Harness'),
+    readConfig: k => cfgRefresh[k],
+    writeConfig: async patch => { Object.assign(cfgRefresh, patch); return true },
+    dataDir: path.join(root, 'refresh-data'),
+    inspect: () => ({
+      state: 'enabled',
+      summary: '已启用',
+      appVersion: '0.3.0-rc.4',
+      appPath: resetBundle,
+      regionCount: 1,
+      pendingRestart: false,
+      savedBounds: '1200×800',
+      savedMaximized: '否',
+      savedAt: 'now',
+      lastRestore: '2026-12-18T12:00:00.000Z restore: {}',
+      backup: '官方备份 · 0.3.0-rc.4',
+      notes: '',
+      structured: { state: 'enabled', pluginVersion: '1.0.8', appVersion: '0.3.0-rc.4', regionCount: 1, backup: { kind: 'current', version: '0.3.0-rc.4' } },
+    }),
+    stateOps: { readState: () => ({}), writeState: () => {} },
+  })
+  await refreshCtrl.refresh('switch')
+  assert.equal(cfgRefresh.refreshNow, false, 'refreshNow resets to false after host refresh')
+  cfgRefresh.refreshNow = true
+  await refreshCtrl.refresh('switch')
+  assert.equal(cfgRefresh.refreshNow, false, 'refreshNow resets even when status/details are unchanged')
+
+  const richView = {
+    ns: 'window-keeper-mac',
+    value: {
+      refreshNow: false,
+      status: '已启用',
+      details: '',
+      statusData: JSON.stringify({
+        state: 'enabled',
+        pluginVersion: '1.0.8',
+        appVersion: '0.3.0-rc.4',
+        pendingRestart: false,
+        regionCount: 1,
+        installedPatchVersion: 3,
+        latestPatchVersion: 3,
+        stateFilePath: '/Users/alice/Library/Application Support/@deepseek-ai/dsh-desktop/desktop/window-state.json',
+        saved: { width: 1200, height: 800, x: 10, y: 20, maximized: false, atMs: 1797594447389 },
+        lastRestore: '2026-12-18T12:00:00.000Z restore: {}',
+        backup: { kind: 'current', version: '0.3.0-rc.4' },
+        action: { code: 'apply_already', params: { version: '0.3.0-rc.4' } },
+        message: '',
+      }),
+    },
+  }
+  let copiedText = ''
+  let refreshUpdatePatch = null
+  const richHarness = createResultEnvelopeHarness({
+    describe: async () => ({ ok: true, value: { writable: true, hasDocument: true, namespaces: [richView] } }),
+    update: async (_ns, patch) => {
+      refreshUpdatePatch = patch
+      return { ok: true, value: richView }
+    },
+    clipboard: { writeText: async text => { copiedText = text } },
+  })
+  richHarness.render()
+  await richHarness.flushEffects()
+  const richPage = richHarness.render()
+  const richText = collectText(richPage)
+  assert.equal(richPage.props.style.maxWidth, '760px', 'settings section keeps 760px maxWidth')
+  assert.equal(richHarness.renderBundle().props.style.maxWidth, '100%', 'plugin detail config expands to 100% width')
+  const richVisible = richText.split('命名空间原始值')[0]
+  assert.match(richVisible, /保存时间/, 'structured card shows saved-at row')
+  assert.doesNotMatch(richVisible, /2026-12-18T12:00:00\.000Z/, 'lastRestore is formatted instead of raw UTC ISO')
+  assert.match(richVisible, /\| 备份 \| 官方备份 · 0\.3\.0-rc\.4 \|/, 'backup label and value do not repeat 官方备份')
+  assert.match(richText, /补丁已在位（0\.3\.0-rc\.4），无需重打/, 'outcome is rendered')
+  findButton(richPage, '刷新')[0].props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 400))
+  assert.equal(refreshUpdatePatch?.refreshNow, true, 'Refresh button triggers host via refreshNow: true')
+  await findButton(richHarness.render(), '复制诊断')[0].props.onClick()
+  const parsedDiag = JSON.parse(copiedText)
+  assert.equal(parsedDiag.pluginVersion, '1.0.8', 'diagnostics include pluginVersion')
+  assert.equal(
+    parsedDiag.values.statusData.stateFilePath,
+    '~/Library/Application Support/@deepseek-ai/dsh-desktop/desktop/window-state.json',
+    'diagnostics redact /Users/<name> to ~',
+  )
+  const noClipHarness = createResultEnvelopeHarness({
+    describe: async () => ({ ok: true, value: { writable: true, hasDocument: true, namespaces: [richView] } }),
+    update: async () => ({ ok: true, value: richView }),
+  })
+  noClipHarness.render()
+  await noClipHarness.flushEffects()
+  await findButton(noClipHarness.render(), '复制诊断')[0].props.onClick()
+  assert.match(collectText(noClipHarness.render()), /不支持自动复制到剪贴板/, 'missing clipboard shows readable error')
   pass()
 
   console.log(`ok: ${checks} controller/client checks passed`)
