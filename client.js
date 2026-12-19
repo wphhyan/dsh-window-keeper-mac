@@ -11,7 +11,6 @@ window.__ModuleLoader__.load({
     /** Page text per locale; unknown locales fall back to Chinese. */
     const STRINGS = {
       zh: {
-        lang: 'zh',
         dateLocale: 'zh-CN',
         title: '窗口记忆',
         status: '状态',
@@ -55,6 +54,7 @@ window.__ModuleLoader__.load({
         errActionFailed: '操作失败：{error}',
         errCopyFailed: '复制诊断失败：{error}',
         errClipboardUnavailable: '当前环境不支持自动复制到剪贴板。',
+        errActionTimeout: '操作超时，未收到完成确认；请点「刷新」查看最新状态。',
         summaryNotFound: '未找到 DeepSeek Harness 桌面应用包，当前环境可能是 Web 或源码运行。',
         summaryEnabledPending: '已启用，需重启生效：补丁刚写入应用包，当前进程仍在用旧代码。',
         summaryEnabled: '已启用：下次启动会恢复上次关闭时的窗口大小。',
@@ -110,7 +110,6 @@ window.__ModuleLoader__.load({
         unknownVersion: '未知版本',
       },
       en: {
-        lang: 'en',
         dateLocale: 'en-US',
         title: 'Window memory',
         status: 'Status',
@@ -154,6 +153,7 @@ window.__ModuleLoader__.load({
         errActionFailed: 'Operation failed: {error}',
         errCopyFailed: 'Failed to copy diagnostics: {error}',
         errClipboardUnavailable: 'Clipboard access is unavailable in this environment.',
+        errActionTimeout: 'Operation timed out before confirmation; press Refresh to check the latest state.',
         summaryNotFound: 'DeepSeek Harness desktop bundle not found (likely running in Web or headless mode).',
         summaryEnabledPending: 'Enabled (restart required): patch written to app bundle; running process still uses old code.',
         summaryEnabled: 'Enabled: window size and position will be restored on next launch.',
@@ -650,21 +650,27 @@ window.__ModuleLoader__.load({
           if (mountedRef.current) setError(t('errNoSettingsUpdate'))
           return
         }
-        if (mountedRef.current) setActiveOp(opName)
+        const waitKey = patch.reapplyNow === true
+          ? 'reapplyNow'
+          : patch.revertNow === true
+            ? 'revertNow'
+            : patch.resetGeometryNow === true
+              ? 'resetGeometryNow'
+              : patch.refreshNow === true
+                ? 'refreshNow'
+                : null
+        const waiting = waitKey !== null
+        if (mountedRef.current && waiting) setActiveOp(opName)
         try {
           unwrapRemote(await settings.update(NS, patch, undefined))
-          const waitKey = patch.reapplyNow === true
-            ? 'reapplyNow'
-            : patch.revertNow === true
-              ? 'revertNow'
-              : patch.resetGeometryNow === true
-                ? 'resetGeometryNow'
-                : patch.refreshNow === true
-                  ? 'refreshNow'
-                  : null
-          if (waitKey !== null && typeof settings.describe === 'function') {
-            for (let step = 0; step < 50 && mountedRef.current; step += 1) {
-              await new Promise(resolve => setTimeout(resolve, 300))
+          if (waiting && typeof settings.describe === 'function') {
+            const startedAt = Date.now()
+            const deadline = startedAt + 15_000
+            let settled = false
+            while (mountedRef.current && Date.now() < deadline) {
+              const elapsed = Date.now() - startedAt
+              const delay = elapsed < 1_000 ? 120 : elapsed < 4_000 ? 300 : 500
+              await new Promise(resolve => setTimeout(resolve, delay))
               if (!mountedRef.current) return
               try {
                 const described = unwrapRemote(await settings.describe())
@@ -674,14 +680,19 @@ window.__ModuleLoader__.load({
                     setView(next)
                     setError(null)
                   }
-                  return
+                  settled = true
+                  break
                 }
               } catch {}
             }
+            if (!settled && mountedRef.current) {
+              await load()
+              if (mountedRef.current) setError(t('errActionTimeout'))
+            }
+            if (settled) return
           } else {
-            await new Promise(resolve => setTimeout(resolve, 400))
+            await load()
           }
-          if (mountedRef.current) await load()
         } catch (caught) {
           if (mountedRef.current) setError(fmt(t('errActionFailed'), { error: caught?.message ?? caught }))
         } finally {
@@ -832,15 +843,15 @@ window.__ModuleLoader__.load({
           }
         } catch {}
 
-        // DSH 0.3 lists every settings.section entry in the Settings sidebar.
-        // This is the closest replacement for the removed 0.2 tab.
-        const Section = () => h(PageView, { remote, t })
+        // Shared full-page entry used by both DSH 0.3 settings.section and the
+        // legacy DSH 0.2 settings.plugins.tab slot.
+        const Page = () => h(PageView, { remote, t })
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: 'window-keeper-mac',
           order: 57,
           label: () => t('title'),
-        }, Section))
+        }, Page))
 
         // A bundle's own configuration also renders on its page under
         // Plugins → Installed; the key is the bundle name.
@@ -851,7 +862,6 @@ window.__ModuleLoader__.load({
         }, BundleConfig))
 
         // DSH 0.2 kept the same UI in its own tab beside Settings → Plugins.
-        const Page = () => h(PageView, { remote, t })
         ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
           name: 'settings.plugins.tab',
           id: 'window-keeper-mac',

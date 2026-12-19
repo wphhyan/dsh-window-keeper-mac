@@ -19,12 +19,8 @@ function makeStateStore(initial = {}) {
     version: 1,
     appliedAt: null,
     appliedVersion: null,
-    asarSize: null,
-    asarMtimeMs: null,
     backupPath: null,
     backupVersion: null,
-    lastResult: null,
-    lastCheckedAt: null,
     lastMessage: null,
     lastMessageAt: null,
     lastMessageState: null,
@@ -120,15 +116,15 @@ try {
     },
     stateOps: makeStateStore({ backupVersion: '0.3.0-rc.1' }),
     patchOps: {
-      isBaselineFor: () => true,
-      prepareBackup: () => { calls.push('prepareBackup') },
-      installIntoArchive: () => { calls.push('installIntoArchive'); return { originalBytes: 100, patchedBytes: 200 } },
-      revertFromBackup: () => { calls.push('revertFromBackup') },
+      isBaselineFor: async () => true,
+      applyBundle: async () => { calls.push('applyBundle'); return { originalBytes: 100, patchedBytes: 200, fileSize: 1000 } },
+      upgradeBundle: async () => { calls.push('upgradeBundle'); return { originalBytes: 100, patchedBytes: 200, fileSize: 1000 } },
+      revertBundle: async () => { calls.push('revertBundle'); return { baselineOk: true } },
     },
     resolveRealPath: p => p,
   })
   await controller2.refresh('switch')
-  assert.deepEqual(calls, ['revertFromBackup'], 'revert wins and never immediately re-applies')
+  assert.deepEqual(calls, ['revertBundle'], 'revert wins and never immediately re-applies')
   assert.equal(cfg2.revertNow, false)
   assert.equal(cfg2.reapplyNow, false, 'both switches reset to false')
 
@@ -192,12 +188,12 @@ try {
     inspect: () => baseReport({ state: 'absent' }),
     stateOps: makeStateStore(),
     patchOps: {
-      prepareBackup: () => {
+      applyBundle: async () => {
         throw new PatchError('磁盘空间不足：需要约 500 MB，该目录可用 100 MB', 'no_disk_space', { requiredMb: 500, availableMb: 100 })
       },
-      installIntoArchive: () => {},
-      isBaselineFor: () => true,
-      revertFromBackup: () => {},
+      upgradeBundle: async () => {},
+      revertBundle: async () => ({ baselineOk: true }),
+      isBaselineFor: async () => true,
     },
     resolveRealPath: p => p,
   })

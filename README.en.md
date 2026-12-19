@@ -92,7 +92,7 @@ See [docs/UPSTREAM-IPC.md](docs/UPSTREAM-IPC.md) for the desktop API this plugin
 npm test
 ```
 
-Exercises the patch engine, Worker Thread offloading, injected main-process behavior, host controller, localized UI, and status/state checks: deterministic patch output, order-independent `width`/`height` matching, tail-positioned `lib/main.js`, zero-slack archives (with and without `integrity`), backup rotation/pruning, regex and template-literal edge cases, `asar` bounds and symlink guards, Worker non-blocking execution, `.reset` marker suppression on quit, `refreshNow` host re-inspection, diagnostic path redaction and clipboard error handling, plus `state`/`status`/`region`/`controller` and `client` behavior suites (36 checks total). Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
+Exercises the patch engine, Worker Thread offloading, injected main-process behavior, host controller, localized UI, and status/state checks: deterministic patch output, order-independent `width`/`height` matching, tail-positioned `lib/main.js`, zero-slack archives (with and without `integrity`), backup rotation/pruning, regex and template-literal edge cases, `asar` bounds and symlink guards, Worker non-blocking execution, `.reset` marker suppression on quit, `refreshNow` host re-inspection, diagnostic path redaction and clipboard error handling, plus `state`/`status`/`region`/`controller` and `client` behavior suites (37 checks total). Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
 
 ## Requirements
 

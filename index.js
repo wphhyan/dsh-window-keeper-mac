@@ -88,14 +88,20 @@ export function apply(ctx, config) {
     return typeof value?.get === 'function' ? value.get() : value
   }
 
+  let ownWriteUntil = 0
+  const isOwnWriteEvent = () => Date.now() <= ownWriteUntil
+
   const writeConfig = async patch => {
     const entry = ctx.fiber?.entry
     const editor = ctx.get('configEditor')
     if (entry === undefined || editor === undefined) return false
+    ownWriteUntil = Date.now() + 300
     try {
       await outsideHmr(() => editor.edit(entry, current => ({ ...current, ...patch })))
+      ownWriteUntil = Date.now() + 200
       return true
     } catch {
+      ownWriteUntil = 0
       return false
     }
   }
@@ -129,10 +135,16 @@ export function apply(ctx, config) {
     timer = undefined
   })
 
-  ctx.on('loader/volatile-update', () => schedule('switch'))
+  // Writes made by this controller itself (status/details/switch reset) would
+  // otherwise fire the same events and schedule a redundant second refresh.
+  ctx.on('loader/volatile-update', () => {
+    if (isOwnWriteEvent()) return
+    schedule('switch')
+  })
   ctx.on('settings/document-updated', id => {
     const ownId = ctx.fiber?.entry?.options?.id ?? name
     if (id !== undefined && id !== ownId) return
+    if (isOwnWriteEvent()) return
     schedule('settings')
   })
 
@@ -146,8 +158,9 @@ export function apply(ctx, config) {
     description:
       'Check, apply, or revert DeepSeek Harness Desktop window-size memory. The geometry is saved and restored by '
       + 'an Electron main-process patch inside app.asar; a DSH upgrade replaces that file and silently disables it. '
-      + '`status` reports the current state and the saved geometry, `apply` re-installs the patch (a restart is needed '
-      + 'afterwards), and `revert` restores the pristine application archive this plugin backed up.',
+      + '`status` reports the current state and the saved geometry, `apply` re-installs or upgrades the patch (a restart '
+      + 'is needed afterwards), `revert` restores the pristine application archive this plugin backed up, and '
+      + '`reset_geometry` clears the saved window geometry and display profiles.',
     parameters: {
       type: 'object',
       properties: {

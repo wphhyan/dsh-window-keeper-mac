@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.9] - 2026-12-20
+
+### 优化与清理
+
+- **删除死代码与状态冗余**：移除未使用的 `removeEntry`、`PATCH_MARKER`、`lang` 字段与多余内部导出；精简 `state.json` 中只写不读的 `asarSize`、`asarMtimeMs`、`lastResult`、`lastCheckedAt` 字段（读取旧文件时自动忽略）；补齐 `window_keeper` 工具描述中的 `reset_geometry` 动作。
+- **控制器收尾逻辑合并**：将「清除尺寸 / 还原 / 重新启用 / 自动重打」四段重复的状态写入收尾抽成公共 `finishAction`，并收敛仅旧接口走的兼容分支与 `readHeader` 依赖；刷新状态时复用已读取的 state 数据。
+- **归档头缓存复用**：`readAsarHeader` 按路径、大小、纳秒级修改/变更时间与 inode 缓存解析结果，重打包校验复用暂存归档 layout，Worker 直接返回 `fileSize`，减少一次打补丁/升级/还原中多遍解析 6 MB 归档目录的开销（实测同一归档连续 6 次读取：112.1 ms → 14.4 ms）。
+- **过滤自身写配置触发的二次刷新**：宿主写回 `status` / `details` 等字段时在短窗口内忽略自身的 `settings/document-updated` 与 `loader/volatile-update` 事件，避免每次状态更新后多跑一轮完整刷新。
+- **设置页响应体验**：操作后的开关状态轮询改为自适应间隔（前 1 秒 120 ms，随后 300 ms / 500 ms）并在 15 秒仍未确认时提示超时；勾选「升级覆盖后自动重打补丁」不再锁定全部按钮 400 ms；合并 `settings.section` 与旧版 `settings.plugins.tab` 的重复入口组件。实测「重新启用」反馈耗时 300.5 ms → 120.7 ms，自动重开关注销 401.0 ms → 2.4 ms，空闲刷新读取 `state.json` 次数 3 → 2。
+
+### 说明
+
+- 主进程补丁版本保持 `v3`，已安装 v3 的用户无需重新打补丁。
+
 ## [1.0.8] - 2026-12-18
 
 ### 修复

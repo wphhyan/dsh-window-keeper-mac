@@ -14,7 +14,6 @@ import { buildArchive, PRISTINE_MAIN, UNPATCHABLE_MAIN } from './synthetic-asar.
 import {
   _tryRollbackFromBackup,
   checkSyntax,
-  detectDefaults,
   detectInstalledPatchVersion,
   diagnosePatchability,
   installIntoArchive,
@@ -25,6 +24,7 @@ import {
   revertFromBackup,
   upgradeArchive,
 } from '../lib/patch.js'
+import { detectDefaults } from '../lib/source-patch.js'
 import { cloneHeaderPath, findEntry, headersEqualExcept, readAsarEntry, readAsarHeader, withPlainFs } from '../lib/asar.js'
 import { backupVersionFor } from '../lib/status.js'
 import { MARKER, PATCH_VERSION } from '../lib/region.js'
@@ -375,6 +375,28 @@ function createWindow() {
   assert.equal(detectInstalledPatchVersion(readAsarEntry(upgApp.asar, '/lib/main.js').toString('utf8')), PATCH_VERSION)
   assert.equal(isBaselineFor(upgApp.backup, upgApp.asar), true)
   pass('detectInstalledPatchVersion & smooth upgradeArchive')
+
+  // 15. readAsarHeader caches layouts per stable file and invalidates on rewrite
+  const cachedPath = path.join(root, 'cached.asar')
+  const cachedFiles = main => ({
+    '/package.json': packageJson,
+    '/lib/main.js': main,
+    '/lib/aaa.js': 'aaaa',
+  })
+  buildArchive(cachedPath, cachedFiles(PRISTINE_MAIN))
+  const firstLayout = readAsarHeader(cachedPath)
+  assert.equal(readAsarHeader(cachedPath), firstLayout, 'unchanged archive reuses cached header layout')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  buildArchive(cachedPath, {
+    '/package.json': packageJson,
+    '/lib/main.js': PRISTINE_MAIN,
+    '/lib/bbb.js': 'bbbb',
+  })
+  const secondLayout = readAsarHeader(cachedPath)
+  assert.notEqual(secondLayout, firstLayout, 'rewritten archive invalidates cached layout')
+  assert.equal(findEntry(secondLayout.header, '/lib/bbb.js')?.size, 4, 'cached layout reflects new entries')
+  assert.equal(findEntry(secondLayout.header, '/lib/aaa.js'), undefined, 'cached layout drops old entries')
+  pass('header cache reuse & invalidation')
 
   console.log(`ok: ${checks} engine checks passed (${process.versions.electron === undefined ? 'node reader' : 'electron reader'})`)
 } finally {
