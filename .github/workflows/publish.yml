@@ -6,7 +6,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -37,3 +37,41 @@ jobs:
         run: npm test
       - name: Publish to npm
         run: npm publish
+      - name: Pack tarball and upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tarball="$(npm pack --quiet | tail -n 1)"
+          if [ ! -f "$tarball" ]; then
+            echo "Packed tarball not found: ${tarball}" >&2
+            exit 1
+          fi
+          for attempt in 1 2 3 4; do
+            if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+              gh release upload "${GITHUB_REF_NAME}" "${tarball}" --clobber
+              echo "Uploaded ${tarball} to release ${GITHUB_REF_NAME}"
+              exit 0
+            fi
+            if [ "$attempt" -lt 4 ]; then
+              sleep 10
+            fi
+          done
+          notes="$(node -e '
+            const fs = require("node:fs");
+            const ver = process.argv[1];
+            const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+            const header = `## [${ver}]`;
+            const start = lines.findIndex((line) => line === header || line.startsWith(`${header} `));
+            if (start < 0) process.exit(0);
+            const rest = lines.slice(start + 1);
+            const next = rest.findIndex((line) => line.startsWith("## ["));
+            const body = (next < 0 ? rest : rest.slice(0, next)).join("\n").trim();
+            if (body) process.stdout.write(body);
+          ' "$version")"
+          if [ -n "$notes" ]; then
+            gh release create "${GITHUB_REF_NAME}" "${tarball}" --title "${GITHUB_REF_NAME}" --notes "$notes"
+            echo "Created release ${GITHUB_REF_NAME} with ${tarball}"
+          else
+            echo "::warning::Release ${GITHUB_REF_NAME} not found and no CHANGELOG section for ${version}; skipped uploading ${tarball}"
+          fi
