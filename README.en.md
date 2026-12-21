@@ -7,7 +7,7 @@ Remember the DeepSeek Harness desktop window size on macOS: it restores the geom
 [![npm](https://img.shields.io/npm/v/dsh-window-keeper-mac)](https://www.npmjs.com/package/dsh-window-keeper-mac)
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
 ![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.1%20~%200.3.x-4B6BFB)
-![license](https://img.shields.io/badge/license-MIT-green)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
 ## The problem
 
@@ -107,4 +107,4 @@ Exercises the patch engine, Worker Thread offloading, injected main-process beha
 
 ## License
 
-MIT
+[MITNC-1.0](LICENSE) (MIT + No Claude)
