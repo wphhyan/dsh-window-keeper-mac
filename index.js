@@ -41,7 +41,7 @@ export const Config = z.object({
   appPath: z.string().default('').volatile()
     .description('应用包路径；留空则从运行中的可执行文件自动定位。'),
   autoReapply: z.boolean().default(false).volatile()
-    .description('检测到补丁被升级覆盖时自动重打；仍需 ⌘Q 重启才生效。'),
+    .description('检测到补丁缺失或有新版补丁可升级时自动应用；仍需 ⌘Q 重启才生效。'),
   reapplyNow: z.boolean().default(false).volatile()
     .description('「重新启用」开关：打开后立即打补丁，完成或失败后自动关闭。'),
   revertNow: z.boolean().default(false).volatile()

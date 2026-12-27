@@ -194,6 +194,27 @@ try {
   resetWin.emit('closed')
   pass()
 
+  // 7. Patch v4 clamps oversized restored bounds to target display workArea (big -> small display switch)
+  assert.equal(PATCH_VERSION, 4, 'PATCH_VERSION bumped to 4')
+  const smallLaptop = [{ bounds: { x: 0, y: 0, width: 1440, height: 900 }, workArea: { x: 0, y: 25, width: 1440, height: 875 } }]
+  displays = smallLaptop
+  assert.deepEqual(
+    restoreWindowBounds({ x: 1700, y: 120, width: 2200, height: 1400 }),
+    { width: 1440, height: 875 },
+    'off-screen 4K bounds fall back to size clamped to small laptop workArea',
+  )
+  assert.deepEqual(
+    restoreWindowBounds({ x: 100, y: 50, width: 2200, height: 1400 }),
+    { x: 0, y: 25, width: 1440, height: 875 },
+    'overlapping oversized bounds clamp width/height and origin into target workArea',
+  )
+  assert.deepEqual(
+    restoreWindowBounds({ x: 100, y: 50, width: 1200, height: 800 }),
+    { x: 100, y: 50, width: 1200, height: 800 },
+    'bounds that already fit inside target workArea are preserved verbatim',
+  )
+  pass()
+
   console.log(`ok: ${checks} region behavior checks passed`)
 } finally {
   delete globalThis.__wkRegionMocks

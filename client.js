@@ -39,10 +39,10 @@ window.__ModuleLoader__.load({
         summaryEnabledOutdated: '已启用（有新版补丁 v{latest} 可升级）：当前为 v{installed}，点击「更新补丁」即可平滑升级。',
         actUpgradeOk: '已将 {version} 补丁从 v{fromVersion} 升级至 v{toVersion}，⌘Q 重启后生效',
         actResetGeometryOk: '已清除保存的窗口尺寸与多屏配置，下次启动将使用默认尺寸',
-        actResetGeometryEmpty: '当前没有已保存的窗口尺寸存档',
+        actResetGeometryEmpty: '当前没有已保存的窗口尺寸存档，已写入重置标记，下次启动将保持默认尺寸',
         actResetGeometryFailed: '清除窗口尺寸存档失败：{error}',
         autoReapply: '升级覆盖后自动重打补丁',
-        autoReapplyHint: '启动时若发现补丁被更新覆盖则自动安装，仍需 ⌘Q 重启生效。',
+        autoReapplyHint: '启动时若发现补丁被更新覆盖或有新版补丁可升级，将自动安装/升级（仍需 ⌘Q 重启生效）。',
         hint: '打补丁或还原后需要 ⌘Q 重启才生效。',
         raw: '命名空间原始值',
         empty: '（暂无状态，点「刷新」重试）',
@@ -140,10 +140,10 @@ window.__ModuleLoader__.load({
         summaryEnabledOutdated: 'Enabled (patch v{latest} available): currently v{installed}; click Update patch to upgrade.',
         actUpgradeOk: 'Upgraded {version} patch from v{fromVersion} to v{toVersion}; restart with ⌘Q.',
         actResetGeometryOk: 'Cleared saved window geometry and display profiles; next launch will use defaults.',
-        actResetGeometryEmpty: 'No saved window geometry found.',
+        actResetGeometryEmpty: 'No saved window geometry found; wrote a reset marker so the next launch keeps defaults.',
         actResetGeometryFailed: 'Failed to clear saved window geometry: {error}',
         autoReapply: 'Auto re-apply after upgrade',
-        autoReapplyHint: 'Automatically re-patch on launch when an upgrade removes it (⌘Q restart still required).',
+        autoReapplyHint: 'Automatically re-patch on launch when an upgrade removes it, or smoothly upgrade an older patch (⌘Q restart still required).',
         hint: 'Restart with ⌘Q after applying or restoring.',
         raw: 'Raw namespace values',
         empty: '(No status yet — press Refresh.)',
@@ -416,6 +416,19 @@ window.__ModuleLoader__.load({
       })
     }
 
+    function formatProfileTopology(key) {
+      return String(key ?? '')
+        .split('+')
+        .map(part => part.split('@')[0].replace(/x/i, '×'))
+        .filter(Boolean)
+        .join(' + ')
+    }
+
+    function formatProfileSummary(profile, t) {
+      const maxTag = profile.maximized ? ` (${t('detailMaximized')})` : ''
+      return `${formatProfileTopology(profile.key)} → ${profile.width}×${profile.height}${maxTag}`
+    }
+
     function formatBackup(backup, t) {
       if (!backup || backup.kind === 'none') return t('backupNone')
       if (backup.kind === 'current' && backup.version) return fmt(t('backupCurrent'), { version: backup.version })
@@ -510,7 +523,13 @@ window.__ModuleLoader__.load({
           rows.push({ key: t('rowSavedAt'), value: new Date(data.saved.atMs).toLocaleString(t('dateLocale')) })
         }
       }
-      if (typeof data.profileCount === 'number' && data.profileCount > 0) {
+      if (Array.isArray(data.profiles) && data.profiles.length > 0) {
+        rows.push({
+          key: t('rowProfiles'),
+          value: fmt(t('rowProfilesValue'), { count: data.profiles.length }),
+          items: data.profiles.map(p => formatProfileSummary(p, t)),
+        })
+      } else if (typeof data.profileCount === 'number' && data.profileCount > 0) {
         rows.push({ key: t('rowProfiles'), value: fmt(t('rowProfilesValue'), { count: data.profileCount }) })
       }
       if (typeof data.lastRestore === 'string' && data.lastRestore !== '') {
@@ -815,7 +834,14 @@ window.__ModuleLoader__.load({
             ? h('div', { style: styles.kvGrid },
               ...rows.flatMap(row => [
                 h('div', { key: `k:${row.key}`, style: styles.kvKey }, row.key),
-                h('div', { key: `v:${row.key}`, style: styles.kvVal }, row.value),
+                h('div', { key: `v:${row.key}`, style: styles.kvVal },
+                  row.value,
+                  Array.isArray(row.items) && row.items.length > 0
+                    ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '2px', fontSize: '11px', color: 'var(--dsw-alias-label-secondary, #888)' } },
+                      ...row.items.map((item, idx) => h('div', { key: `i:${idx}` }, item)),
+                    )
+                    : null,
+                ),
               ]),
             )
             : (details === '' ? null : h('div', { style: styles.detail }, details)),

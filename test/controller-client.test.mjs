@@ -777,6 +777,110 @@ try {
   assert.equal(disposed, true, 'unmount disposes settings/document-updated subscription')
   pass()
 
+  // 10. resetGeometry writes sentinel even without state file, autoReapply upgrades outdated patches with current backup, and UI renders profile breakdown
+  const emptyStateFile = path.join(root, 'empty-userdata', 'desktop', 'window-state.json')
+  const emptyResetCtrl = createHostController({
+    execPath: path.join(resetBundle, 'Contents', 'MacOS', 'DeepSeek Harness'),
+    readConfig: () => undefined,
+    writeConfig: async () => true,
+    dataDir: path.join(root, 'empty-reset-data'),
+    inspect: () => ({
+      state: 'enabled',
+      summary: '已启用',
+      appVersion: '0.4.0-rc.1',
+      appPath: resetBundle,
+      regionCount: 1,
+      pendingRestart: false,
+      savedBounds: '暂无存档',
+      savedMaximized: '未知',
+      savedAt: '无',
+      lastRestore: '无',
+      backup: '官方备份 · 0.4.0-rc.1',
+      notes: '',
+      structured: { state: 'enabled', stateFilePath: emptyStateFile },
+    }),
+    stateOps: { readState: () => ({}), writeState: () => {} },
+  })
+  const emptyResetOut = emptyResetCtrl.resetGeometry()
+  assert.equal(emptyResetOut.action.code, 'reset_geometry_empty')
+  assert.equal(fs.existsSync(`${emptyStateFile}.reset`), true, 'writes .reset marker even when window-state.json does not exist yet')
+
+  const autoBundle = path.join(root, 'AutoUpgrade.app')
+  fs.mkdirSync(path.join(autoBundle, 'Contents', 'Resources'), { recursive: true })
+  fs.mkdirSync(path.join(autoBundle, 'Contents', 'MacOS'), { recursive: true })
+  let upgradeCalls = 0
+  let backupKind = 'current'
+  const autoCfg = { appPath: autoBundle, autoReapply: true, reapplyNow: false, revertNow: false, resetGeometryNow: false, refreshNow: false, status: '', details: '', statusData: '' }
+  const autoCtrl = createHostController({
+    execPath: path.join(autoBundle, 'Contents', 'MacOS', 'DeepSeek Harness'),
+    readConfig: k => autoCfg[k],
+    writeConfig: async patch => { Object.assign(autoCfg, patch); return true },
+    dataDir: path.join(root, 'auto-upg-data'),
+    inspect: () => ({
+      state: 'enabled',
+      summary: '已启用',
+      appVersion: '0.4.0-rc.1',
+      appPath: autoBundle,
+      regionCount: 1,
+      pendingRestart: false,
+      savedBounds: '暂无存档',
+      savedMaximized: '未知',
+      savedAt: '无',
+      lastRestore: '无',
+      backup: backupKind === 'current' ? '官方备份 · 0.4.0-rc.1' : '旧版本备份 · 0.3.0-rc.5',
+      notes: '',
+      structured: {
+        state: 'enabled',
+        appVersion: '0.4.0-rc.1',
+        installedPatchVersion: 3,
+        latestPatchVersion: 4,
+        patchOutdated: true,
+        backup: { kind: backupKind, version: backupKind === 'current' ? '0.4.0-rc.1' : '0.3.0-rc.5' },
+      },
+    }),
+    patchOps: {
+      applyBundle: async () => { throw new Error('should not call applyBundle') },
+      upgradeBundle: async () => {
+        upgradeCalls += 1
+        return { originalBytes: 100, patchedBytes: 120, fileSize: 1000 }
+      },
+      revertBundle: async () => ({ baselineOk: true }),
+      isBaselineFor: async () => true,
+    },
+    stateOps: makeStateStore({ backupVersion: '0.4.0-rc.1' }),
+    fileExists: () => true,
+  })
+  backupKind = 'old'
+  await autoCtrl.refresh('activate')
+  assert.equal(upgradeCalls, 0, 'does not auto-upgrade when backup belongs to an older version')
+  backupKind = 'current'
+  await autoCtrl.refresh('activate')
+  assert.equal(upgradeCalls, 1, 'autoReapply smoothly upgrades outdated patch when current backup exists')
+
+  const profileStatusData = JSON.stringify({
+    state: 'enabled',
+    appVersion: '0.4.0-rc.1',
+    pendingRestart: false,
+    regionCount: 1,
+    installedPatchVersion: 4,
+    latestPatchVersion: 4,
+    profileCount: 2,
+    profiles: [
+      { key: '1512x982@0,0+3840x2160@1512,0', width: 2200, height: 1400, maximized: true, updatedAt: 2000 },
+      { key: '1512x982@0,0', width: 1200, height: 800, maximized: false, updatedAt: 1000 },
+    ],
+    backup: { kind: 'current', version: '0.4.0-rc.1' },
+    action: null,
+    message: '',
+  })
+  const enProfilesText = collectText(renderClient('en', { status: '', details: '', statusData: profileStatusData }).pageTree).split('Raw namespace values')[0]
+  assert.match(enProfilesText, /1512×982 \+ 3840×2160 → 2200×1400 \(Maximized\)/, 'English UI renders multi-display profile breakdown')
+  assert.match(enProfilesText, /1512×982 → 1200×800/, 'English UI renders single display profile breakdown')
+  assert.equal(/[\u4e00-\u9fff]/.test(enProfilesText), false, 'zero Chinese leaks in English profile breakdown')
+  const zhProfilesText = collectText(renderClient('zh', { status: '', details: '', statusData: profileStatusData }).pageTree).split('命名空间原始值')[0]
+  assert.match(zhProfilesText, /1512×982 \+ 3840×2160 → 2200×1400 \(最大化\)/, 'Chinese UI renders multi-display profile breakdown')
+  pass()
+
   console.log(`ok: ${checks} controller/client checks passed`)
 } finally {
   fs.rmSync(root, { recursive: true, force: true })

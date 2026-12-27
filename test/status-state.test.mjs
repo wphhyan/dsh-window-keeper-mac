@@ -163,6 +163,38 @@ try {
   assert.match(bad.notes, /缺少锚点/)
   pass()
 
+  // 6. inspectWindowKeeper exposes sorted multi-display profiles list
+  const multiApp = makeFakeBundle('multiprofile', PRISTINE_MAIN, '0.4.0-rc.1', '@test/dsh-multiprofile')
+  const multiDesktopDir = path.join(fakeHome, 'Library', 'Application Support', multiApp.appPkgName, 'desktop')
+  fs.mkdirSync(multiDesktopDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(multiDesktopDir, 'window-state.json'),
+    JSON.stringify({
+      version: 4,
+      bounds: { x: 10, y: 20, width: 1440, height: 900 },
+      maximized: false,
+      profiles: {
+        '1512x982@0,0': { bounds: { x: 10, y: 20, width: 1200, height: 800 }, maximized: false, updatedAt: 1000 },
+        '1512x982@0,0+3840x2160@1512,0': { bounds: { x: 1700, y: 120, width: 2200, height: 1400 }, maximized: true, updatedAt: 2000 },
+      },
+    }),
+  )
+  const multiReport = inspectWindowKeeper({
+    appPath: multiApp.bundle,
+    execPath: multiApp.execPath,
+    state: {},
+  })
+  assert.equal(multiReport.structured.profileCount, 2)
+  assert.deepEqual(
+    multiReport.structured.profiles.map(p => ({ key: p.key, width: p.width, height: p.height, maximized: p.maximized })),
+    [
+      { key: '1512x982@0,0+3840x2160@1512,0', width: 2200, height: 1400, maximized: true },
+      { key: '1512x982@0,0', width: 1200, height: 800, maximized: false },
+    ],
+    'profiles are sorted newest-first by updatedAt',
+  )
+  pass()
+
   console.log(`ok: ${checks} status/state checks passed`)
 } finally {
   if (prevProfileDir === undefined) delete process.env.DSH_PROFILE_DIR
