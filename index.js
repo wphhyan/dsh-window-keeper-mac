@@ -10,6 +10,7 @@
 
 import { createRequire } from 'node:module'
 import { REPORT_FIELDS, createHostController, renderReport } from './lib/controller.js'
+import { shutdownWorker } from './lib/patch-async.js'
 
 export const name = 'window-keeper-mac'
 
@@ -133,6 +134,7 @@ export function apply(ctx, config) {
   ctx.effect(() => () => {
     if (timer !== undefined) clearTimeout(timer)
     timer = undefined
+    shutdownWorker()
   })
 
   // Writes made by this controller itself (status/details/switch reset) would

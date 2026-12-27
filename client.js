@@ -87,6 +87,8 @@ window.__ModuleLoader__.load({
         errNoWritePermission: '没有写权限：当前用户无法修改 {directory}',
         errNoBackup: '没有可用的官方备份，无法一键还原',
         errBackupHasPatch: '备份里已经含有补丁，不能作为还原基线',
+        errBackupVersionMismatch: '官方备份与当前应用版本不匹配，无法直接升级补丁',
+        errWorkerTimeout: '归档后台任务超时（{seconds} 秒）',
         errSyntaxFailed: '打补丁后的 main.js 语法检查失败：{output}',
         errElectronReadFailed: 'Electron 无法读取重打包后的归档：{detail}',
         errPostRenameMismatch: '写入正式位置后字节与暂存文件不一致',
@@ -186,6 +188,8 @@ window.__ModuleLoader__.load({
         errNoWritePermission: 'no write permission for {directory}',
         errNoBackup: 'no official backup is available to restore',
         errBackupHasPatch: 'backup already contains the patch and cannot be used as baseline',
+        errBackupVersionMismatch: 'official backup does not match the running app version; cannot upgrade patch',
+        errWorkerTimeout: 'archive worker timed out after {seconds}s',
         errSyntaxFailed: 'syntax check failed after patching main.js: {output}',
         errElectronReadFailed: 'Electron failed to open the repacked archive: {detail}',
         errPostRenameMismatch: 'checksum mismatch after replacing app.asar',
@@ -338,6 +342,8 @@ window.__ModuleLoader__.load({
         no_write_permission: 'errNoWritePermission',
         no_backup: 'errNoBackup',
         backup_has_patch: 'errBackupHasPatch',
+        backup_version_mismatch: 'errBackupVersionMismatch',
+        worker_timeout: 'errWorkerTimeout',
         syntax_failed: 'errSyntaxFailed',
         electron_read_failed: 'errElectronReadFailed',
         post_rename_mismatch: 'errPostRenameMismatch',
@@ -595,9 +601,19 @@ window.__ModuleLoader__.load({
       const [activeOp, setActiveOp] = useState(null)
       const [copied, setCopied] = useState(false)
       const mountedRef = useRef(true)
+      const activeOpRef = useRef(null)
+      const wakeWaiterRef = useRef(null)
+
+      const setOp = next => {
+        activeOpRef.current = next
+        if (mountedRef.current) setActiveOp(next)
+      }
 
       useEffect(() => () => {
         mountedRef.current = false
+        const wake = wakeWaiterRef.current
+        wakeWaiterRef.current = null
+        wake?.()
       }, [])
 
       const load = useCallback(
@@ -621,6 +637,29 @@ window.__ModuleLoader__.load({
         void load()
       }, [load])
 
+      useEffect(() => {
+        let dispose
+        try {
+          const on = remote()?.$on
+          if (typeof on === 'function') {
+            dispose = on('settings/document-updated', () => {
+              if (!mountedRef.current) return
+              const wake = wakeWaiterRef.current
+              if (typeof wake === 'function') {
+                wake()
+                return
+              }
+              if (activeOpRef.current === null) void load()
+            })
+          }
+        } catch {}
+        return () => {
+          try {
+            if (typeof dispose === 'function') dispose()
+          } catch {}
+        }
+      }, [remote, load])
+
       const refreshView = async () => {
         let canUpdate = false
         try {
@@ -630,11 +669,11 @@ window.__ModuleLoader__.load({
           await write('refresh', { refreshNow: true })
           return
         }
-        if (mountedRef.current) setActiveOp('refresh')
+        setOp('refresh')
         try {
           await load()
         } finally {
-          if (mountedRef.current) setActiveOp(null)
+          setOp(null)
         }
       }
 
@@ -660,7 +699,7 @@ window.__ModuleLoader__.load({
                 ? 'refreshNow'
                 : null
         const waiting = waitKey !== null
-        if (mountedRef.current && waiting) setActiveOp(opName)
+        if (waiting) setOp(opName)
         try {
           unwrapRemote(await settings.update(NS, patch, undefined))
           if (waiting && typeof settings.describe === 'function') {
@@ -670,7 +709,18 @@ window.__ModuleLoader__.load({
             while (mountedRef.current && Date.now() < deadline) {
               const elapsed = Date.now() - startedAt
               const delay = elapsed < 1_000 ? 120 : elapsed < 4_000 ? 300 : 500
-              await new Promise(resolve => setTimeout(resolve, delay))
+              await new Promise(resolve => {
+                let done = false
+                const finish = () => {
+                  if (done) return
+                  done = true
+                  clearTimeout(timer)
+                  if (wakeWaiterRef.current === finish) wakeWaiterRef.current = null
+                  resolve()
+                }
+                const timer = setTimeout(finish, delay)
+                wakeWaiterRef.current = finish
+              })
               if (!mountedRef.current) return
               try {
                 const described = unwrapRemote(await settings.describe())
@@ -696,7 +746,8 @@ window.__ModuleLoader__.load({
         } catch (caught) {
           if (mountedRef.current) setError(fmt(t('errActionFailed'), { error: caught?.message ?? caught }))
         } finally {
-          if (mountedRef.current) setActiveOp(null)
+          wakeWaiterRef.current = null
+          setOp(null)
         }
       }
 

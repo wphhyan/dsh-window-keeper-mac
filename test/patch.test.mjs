@@ -172,9 +172,11 @@ try {
   fs.writeFileSync(`${rotated.backup}.v0.0.1`, 'stale')
   const secondBackup = prepareBackup({ asarPath: rotated.asar, backupPath: rotated.backup, version: '0.2.0', previousVersion: '0.1.0' })
   assert.equal(secondBackup.created, true)
-  assert.equal(secondBackup.rotatedTo, `${rotated.backup}.v0.1.0`)
-  assert.equal(fs.existsSync(`${rotated.backup}.v0.1.0`), true)
+  assert.equal(secondBackup.rotatedTo, null)
+  assert.equal(secondBackup.prunedCount, 2, 'removes both older and just-rotated .v* backups once new backup succeeds')
+  assert.equal(fs.existsSync(`${rotated.backup}.v0.1.0`), false, 'just-rotated backup is cleaned up after replacement succeeds')
   assert.equal(fs.existsSync(`${rotated.backup}.v0.0.1`), false, 'older rotated backups are pruned')
+  assert.equal(fs.existsSync(rotated.backup), true, 'new pristine backup remains in place')
   pass('prepareBackup rotation & pruning')
 
   // 9. patchSource & diagnosePatchability edge cases (regex, nested template, single quotes, custom dims, no trailing comma)

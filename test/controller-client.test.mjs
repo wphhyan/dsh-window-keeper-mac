@@ -665,6 +665,118 @@ try {
   assert.ok(normalizedInject.includes('remote:settings'), 'Cordis 4.3 normalization maps remote.settings to remote:settings')
   pass()
 
+  // 9. English i18n coverage for backup_version_mismatch / worker_timeout & realtime settings/document-updated push
+  for (const [errorCode, errorParams, expected] of [
+    ['backup_version_mismatch', {}, /official backup does not match the running app version/],
+    ['worker_timeout', { seconds: 90 }, /archive worker timed out after 90s/],
+  ]) {
+    const rendered = renderClient('en', {
+      status: '中文兜底',
+      details: '中文详情',
+      statusData: JSON.stringify({
+        state: 'enabled',
+        appVersion: '0.4.0-rc.1',
+        pendingRestart: false,
+        regionCount: 1,
+        installedPatchVersion: 3,
+        latestPatchVersion: 3,
+        backup: { kind: 'current', version: '0.4.0-rc.1' },
+        action: {
+          code: 'apply_failed',
+          params: { error: '中文错误', errorCode, errorParams },
+        },
+        message: '中文消息',
+      }),
+    })
+    const text = collectText(rendered.pageTree).split('Raw namespace values')[0]
+    assert.match(text, expected, `English UI renders ${errorCode}`)
+    assert.equal(/[\u4e00-\u9fff]/.test(text), false, `zero Chinese leaks for ${errorCode}`)
+  }
+
+  let describeCount = 0
+  let listener = null
+  let disposed = false
+  const pushHookState = []
+  const pushRefState = []
+  let pushHookIdx = 0
+  let pushRefIdx = 0
+  let pushEffects = []
+  let pushCleanups = []
+  let pushLoaded = null
+  const pushReact = {
+    createElement(type, props, ...children) {
+      return { type, props: props ?? {}, children: children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false) }
+    },
+    useState(init) {
+      const i = pushHookIdx++
+      if (!(i in pushHookState)) pushHookState[i] = init
+      return [pushHookState[i], value => { pushHookState[i] = typeof value === 'function' ? value(pushHookState[i]) : value }]
+    },
+    useRef(init) {
+      const i = pushRefIdx++
+      if (!(i in pushRefState)) pushRefState[i] = { current: init }
+      return pushRefState[i]
+    },
+    useEffect(fn) { pushEffects.push(fn) },
+    useCallback(fn) { return fn },
+  }
+  vm.runInNewContext(clientSource, {
+    window: { __ModuleLoader__: { load(mod) { pushLoaded = mod } } },
+    setTimeout,
+    clearTimeout,
+  })
+  const pushSlots = []
+  const pushDicts = {}
+  pushLoaded.factory(id => {
+    if (id === 'react') return pushReact
+    throw new Error(`unexpected require: ${id}`)
+  }).apply({
+    remote: {
+      $on(event, cb) {
+        if (event === 'settings/document-updated') listener = cb
+        return () => { disposed = true }
+      },
+      settings: {
+        describe: async () => {
+          describeCount += 1
+          return { ok: true, value: { writable: true, hasDocument: true, namespaces: [{ ns: 'window-keeper-mac', value: { status: 'ok', statusData: '' } }] } }
+        },
+        update: async () => ({ ok: true, value: {} }),
+      },
+    },
+    get(service) {
+      if (service === 'locale') {
+        return {
+          register(ns, dict) { pushDicts[ns] = dict },
+          bind(ns) { return key => pushDicts[ns]?.zh?.[key] ?? key },
+        }
+      }
+      return undefined
+    },
+    slots: {
+      inject(_name, factory) { pushSlots.push(factory()) },
+      register(meta, component) { return { meta, component } },
+    },
+  })
+  const PushSection = pushSlots[0].component
+  pushHookIdx = 0
+  pushRefIdx = 0
+  const el = PushSection()
+  el.type(el.props)
+  for (const fx of pushEffects.splice(0)) {
+    const cleanup = fx()
+    if (typeof cleanup === 'function') pushCleanups.push(cleanup)
+  }
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(describeCount, 1, 'initial mount loads settings once')
+  assert.equal(typeof listener, 'function', 'subscribes to settings/document-updated')
+  listener()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(describeCount, 2, 'settings/document-updated triggers immediate reload')
+  for (const fn of pushCleanups) fn()
+  assert.equal(disposed, true, 'unmount disposes settings/document-updated subscription')
+  pass()
+
   console.log(`ok: ${checks} controller/client checks passed`)
 } finally {
   fs.rmSync(root, { recursive: true, force: true })

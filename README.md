@@ -60,7 +60,7 @@ dsh plugin --profile desktop add github:wphhyan/dsh-window-keeper-mac
 
 - 在应用包内只修改 `Contents/Resources/app.asar`（并保留同级备份与临时暂存文件），且只在你打开开关或 `autoReapply` 开启且补丁缺失时才写。运行期另在用户数据目录写入 `window-state.json`、`window-state.json.reset`（清除记忆标记）、`window-state.log`，在插件数据目录写入 `state.json` 与 `debug.log`。
 - **只允许操作当前运行的这个应用包**：`appPath` 指向别的 Electron 应用时会被拒绝，不会去改别人的安装。
-- 首次安装前先检查可用磁盘空间（macOS APFS copy-on-write 模式下仅需 64 MB，非 APFS 或回退流式拷贝时需 `2 × 归档大小 + 64 MB`），再经临时文件 + `fsync` + rename 原子保存 `app.asar.window-keeper.bak`；别的版本的备份绝不会被用来覆盖新版本。
+- **磁盘空间与备份管理**：首次安装前先检查可用磁盘空间（macOS APFS copy-on-write 模式下仅需 64 MB，非 APFS 或回退流式拷贝时需 `2 × 归档大小 + 64 MB`），再经临时文件 + `fsync` + rename 原子保存 `app.asar.window-keeper.bak`；新版本备份落盘成功后自动清理过期的 `.bak.v*` 副本，别的版本的备份绝不会被用来覆盖新版本。
 - 写入走同目录临时归档 → 校验 → 原子 rename；在 macOS APFS 卷上利用 copy-on-write 克隆仅重写 6 MB header 与 1 MB `lib/main.js`（并支持自动回退流式拷贝）；中途崩溃最多留下一个临时文件，失败时清理临时归档，写后异常自动尝试从备份回滚。
 - 安装时校验：`node --check` 语法、注入区恰好 1 处、除 `lib/main.js` 外所有条目逐字节一致、Electron 读取器能打开临时归档、rename 后 SHA-256 与暂存文件一致。
 - 随时回滚：
@@ -92,7 +92,7 @@ Windows 上的同类插件用一个小辅助进程监视并调整窗口；macOS 
 npm test
 ```
 
-覆盖补丁引擎、Worker 异步重打包、主进程注入行为、宿主队列与双语 UI 的完整单测：打补丁确定性、独立 `width`/`height` 顺序匹配、`lib/main.js` 位于归档末尾、0-slack 归档（含/不含 `integrity`）、备份轮转与清理、正则/模板字面量边界、`asar` 越界与符号链接拦截、`Worker` 非阻塞与错误码透传、`.reset` 标记防退出写回、`refreshNow` 真实刷新、诊断路径脱敏与剪贴板错误提示、`engines.dsh` 与 Cordis 4.3 双版本 `inject` 归一化兼容检查，以及 `state`/`status`/`region`/`controller` 与 `client` 行为测试（共 38 项检查）。执行 `ELECTRON_RUN_AS_NODE=1 <Electron 可执行文件> test/patch.test.mjs` 可额外走 Electron 自己的 asar 读取器。
+覆盖补丁引擎、Worker 异步重打包、主进程注入行为、宿主队列与双语 UI 的完整单测：打补丁确定性、独立 `width`/`height` 顺序匹配、`lib/main.js` 位于归档末尾、0-slack 归档（含/不含 `integrity`）、备份轮转与清理、正则/模板字面量边界、`asar` 越界与符号链接拦截、`Worker` 非阻塞与错误码透传、`.reset` 标记防退出写回、`refreshNow` 真实刷新、实时事件推送同步、新增错误码双语映射、诊断路径脱敏与剪贴板错误提示、`engines.dsh` 与 Cordis 4.3 双版本 `inject` 归一化兼容检查，以及 `state`/`status`/`region`/`controller` 与 `client` 行为测试（共 39 项检查）。执行 `ELECTRON_RUN_AS_NODE=1 <Electron 可执行文件> test/patch.test.mjs` 可额外走 Electron 自己的 asar 读取器。
 
 ## 环境要求
 

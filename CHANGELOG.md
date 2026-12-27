@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.1.1] - 2026-12-27
+
+### 修复与加固
+
+- **插件销毁时主动回收 Worker Thread**：`index.js` 在 `ctx.effect` 清理钩子中调用 `shutdownWorker()`，热重载或停用插件后立即释放后台线程。
+- **补齐英文界面错误码映射**：`lib/patch-async.js` 超时错误新增 `worker_timeout` 错误码；`client.js` 补全 `backup_version_mismatch` 与 `worker_timeout` 的中英文文案映射，避免英文界面漏出中文。
+- **高精度缓存键与非 APFS 空间预检**：`lib/status.js` 统一改用 `statSync(..., { bigint: true })`（`size:mtimeNs:ctimeNs:ino:dev`）与 `lib/asar.js` 对齐；`lib/archive-ops.js` 在非 APFS 回退流式拷贝前补检 `layout.fileSize + 64 MB` 可用空间。
+- **清理过期旧版本备份**：新版本官方备份成功落盘后自动删除所有 `.bak.v*` 历史轮转副本（写入期间仍暂存旧备份防失败），避免应用包内长期留存约 235 MB 冗余文件。
+
+### 体验与工程
+
+- **设置页实时推送同步**：`client.js` 挂载时订阅 `ctx.remote.$on('settings/document-updated')`（保留自适应轮询作为兜底），操作完成瞬时唤醒刷新，外部 agent 调用 `window_keeper` 工具后页面也能自动同步。
+- **CI 双版本对齐**：`.github/workflows/test.yml` 矩阵扩展为 `[ubuntu-latest, macos-latest] × Node [22, 24]`，与发布工作流及 Electron 运行时对齐。
+
+### 说明
+
+- 主进程补丁版本保持 `v3`，已安装 v3 的用户更新插件后无需重新打补丁或重启 DSH。
+
 ## [1.1.0] - 2026-12-27
 
 ### 变更

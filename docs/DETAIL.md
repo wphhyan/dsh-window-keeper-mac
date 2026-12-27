@@ -40,7 +40,7 @@
 
 ## 安全性
 
-- 打补丁前先检查可用磁盘空间，并通过临时文件 + `fsync` + rename 原子保存官方备份 `app.asar.window-keeper.bak`；版本不一致时旧备份会被改名保留（自动清理更早的历史副本），绝不拿来覆盖新版本。
+- 打补丁前先检查可用磁盘空间，并通过临时文件 + `fsync` + rename 原子保存官方备份 `app.asar.window-keeper.bak`；跨版本写入期间暂存旧备份以防失败，新备份落盘成功后自动清理所有过期 `.bak.v*` 副本，绝不拿来覆盖新版本。
 - 写入走「常驻空载自动回收的 Worker Thread → 同目录临时文件 → 校验 → rename」，在 macOS APFS 上采用 copy-on-write 克隆仅写 header 与 `lib/main.js`（非 APFS 自动回退全量流式拷贝 + SHA-256），不阻塞 DSH 宿主事件循环且隔离 `process.noAsar`；中断或失败会清理临时文件，不会产生半个应用包。
 - 校验：`node --check` 语法、注入区恰好 1 处、除 `lib/main.js` 外所有条目逐字节一致。
 - 主进程代码与包名的解析结果按归档的 size+mtime 合并缓存，设置页频繁刷新时不会反复解析 6 MB header 与 `lib/main.js`。
