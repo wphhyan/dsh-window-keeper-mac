@@ -6,7 +6,7 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-window-keeper-mac)](https://www.npmjs.com/package/dsh-window-keeper-mac)
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
-![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.1%20~%200.3.x-4B6BFB)
+![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.1%20~%200.4.x-4B6BFB)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
 ## 为什么需要补丁
@@ -92,11 +92,11 @@ Windows 上的同类插件用一个小辅助进程监视并调整窗口；macOS 
 npm test
 ```
 
-覆盖补丁引擎、Worker 异步重打包、主进程注入行为、宿主队列与双语 UI 的完整单测：打补丁确定性、独立 `width`/`height` 顺序匹配、`lib/main.js` 位于归档末尾、0-slack 归档（含/不含 `integrity`）、备份轮转与清理、正则/模板字面量边界、`asar` 越界与符号链接拦截、`Worker` 非阻塞与错误码透传、`.reset` 标记防退出写回、`refreshNow` 真实刷新、诊断路径脱敏与剪贴板错误提示，以及 `state`/`status`/`region`/`controller` 与 `client` 行为测试（共 37 项检查）。执行 `ELECTRON_RUN_AS_NODE=1 <Electron 可执行文件> test/patch.test.mjs` 可额外走 Electron 自己的 asar 读取器。
+覆盖补丁引擎、Worker 异步重打包、主进程注入行为、宿主队列与双语 UI 的完整单测：打补丁确定性、独立 `width`/`height` 顺序匹配、`lib/main.js` 位于归档末尾、0-slack 归档（含/不含 `integrity`）、备份轮转与清理、正则/模板字面量边界、`asar` 越界与符号链接拦截、`Worker` 非阻塞与错误码透传、`.reset` 标记防退出写回、`refreshNow` 真实刷新、诊断路径脱敏与剪贴板错误提示、`engines.dsh` 与 Cordis 4.3 双版本 `inject` 归一化兼容检查，以及 `state`/`status`/`region`/`controller` 与 `client` 行为测试（共 38 项检查）。执行 `ELECTRON_RUN_AS_NODE=1 <Electron 可执行文件> test/patch.test.mjs` 可额外走 Electron 自己的 asar 读取器。
 
 ## 环境要求
 
-- macOS 上的 DSH 桌面版 `0.2.2-rc.1 ～ 0.3.x`（`engines.dsh`；0.3 起可从「设置 → 窗口记忆」直接打开，也在插件详情页里显示）。本地开发与测试需 Node 22+。
+- macOS 上的 DSH 桌面版 `0.2.2-rc.1 ～ 0.4.x`（`engines.dsh`；0.3 起可从「设置 → 窗口记忆」直接打开，也在插件详情页里显示）。本地开发与测试需 Node 22+。
 
 ## 相关文档
 

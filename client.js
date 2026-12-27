@@ -823,6 +823,8 @@ window.__ModuleLoader__.load({
     }
 
     return {
+      // Cordis 4.3 (DSH 0.4) normalizes dotted service names to colons (`remote.settings` -> `remote:settings`).
+      // Keep the dotted form so both DSH 0.3.x and DSH 0.4.x accept the inject declaration.
       inject: ['slots', 'remote', 'remote.settings'],
       apply(ctx) {
         const remote = () => {

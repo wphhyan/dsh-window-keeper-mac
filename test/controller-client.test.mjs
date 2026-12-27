@@ -637,6 +637,34 @@ try {
   assert.match(collectText(noClipHarness.render()), /不支持自动复制到剪贴板/, 'missing clipboard shows readable error')
   pass()
 
+  // 8. engines.dsh range covers DSH 0.4.x and client inject remains compatible with both 0.3.x and Cordis 4.3 (0.4.x)
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(pkg.engines?.dsh, '>=0.2.2-rc.1 <0.5.0', 'engines.dsh allows DSH 0.4.x while keeping 0.2.2-rc.1 floor')
+  const clientSource = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  let compatLoaded = null
+  vm.runInNewContext(clientSource, {
+    window: { __ModuleLoader__: { load(mod) { compatLoaded = mod } } },
+  })
+  const compatMod = compatLoaded.factory(id => {
+    if (id === 'react') {
+      return {
+        createElement: () => null,
+        useCallback: fn => fn,
+        useEffect: () => {},
+        useRef: v => ({ current: v }),
+        useState: v => [v, () => {}],
+      }
+    }
+    throw new Error(`unexpected require: ${id}`)
+  })
+  assert.ok(Array.isArray(compatMod.inject), 'client exports inject array')
+  for (const svc of ['slots', 'remote', 'remote.settings']) {
+    assert.ok(compatMod.inject.includes(svc), `client inject includes ${svc}`)
+  }
+  const normalizedInject = compatMod.inject.map(name => name.replaceAll('.', ':'))
+  assert.ok(normalizedInject.includes('remote:settings'), 'Cordis 4.3 normalization maps remote.settings to remote:settings')
+  pass()
+
   console.log(`ok: ${checks} controller/client checks passed`)
 } finally {
   fs.rmSync(root, { recursive: true, force: true })

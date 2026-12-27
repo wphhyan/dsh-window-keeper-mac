@@ -6,7 +6,7 @@ Remember the DeepSeek Harness desktop window size on macOS: it restores the geom
 
 [![npm](https://img.shields.io/npm/v/dsh-window-keeper-mac)](https://www.npmjs.com/package/dsh-window-keeper-mac)
 ![platform](https://img.shields.io/badge/platform-macOS-000000)
-![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.1%20~%200.3.x-4B6BFB)
+![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.1%20~%200.4.x-4B6BFB)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
 ## The problem
@@ -92,11 +92,11 @@ See [docs/UPSTREAM-IPC.md](docs/UPSTREAM-IPC.md) for the desktop API this plugin
 npm test
 ```
 
-Exercises the patch engine, Worker Thread offloading, injected main-process behavior, host controller, localized UI, and status/state checks: deterministic patch output, order-independent `width`/`height` matching, tail-positioned `lib/main.js`, zero-slack archives (with and without `integrity`), backup rotation/pruning, regex and template-literal edge cases, `asar` bounds and symlink guards, Worker non-blocking execution, `.reset` marker suppression on quit, `refreshNow` host re-inspection, diagnostic path redaction and clipboard error handling, plus `state`/`status`/`region`/`controller` and `client` behavior suites (37 checks total). Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
+Exercises the patch engine, Worker Thread offloading, injected main-process behavior, host controller, localized UI, and status/state checks: deterministic patch output, order-independent `width`/`height` matching, tail-positioned `lib/main.js`, zero-slack archives (with and without `integrity`), backup rotation/pruning, regex and template-literal edge cases, `asar` bounds and symlink guards, Worker non-blocking execution, `.reset` marker suppression on quit, `refreshNow` host re-inspection, diagnostic path redaction and clipboard error handling, plus `state`/`status`/`region`/`controller` and `client` behavior suites (38 checks total). Running `ELECTRON_RUN_AS_NODE=1 <electron> test/patch.test.mjs` additionally exercises Electron's own asar reader.
 
 ## Requirements
 
-- DSH Desktop for macOS, `0.2.2-rc.1` through `0.3.x` (`engines.dsh`; from 0.3 the page appears in **Settings → Window memory** as well as the plugin detail page). Node 22+ is only needed for local development and tests.
+- DSH Desktop for macOS, `0.2.2-rc.1` through `0.4.x` (`engines.dsh`; from 0.3 the page appears in **Settings → Window memory** as well as the plugin detail page). Node 22+ is only needed for local development and tests.
 
 ## Related docs
 
