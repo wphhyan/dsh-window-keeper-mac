@@ -335,37 +335,57 @@ window.__ModuleLoader__.load({
       return cloned
     }
 
+    const ERROR_CODE_MAP = {
+      already_patched: 'errAlreadyPatched',
+      no_disk_space: 'errNoDiskSpace',
+      no_write_permission: 'errNoWritePermission',
+      no_backup: 'errNoBackup',
+      backup_has_patch: 'errBackupHasPatch',
+      backup_version_mismatch: 'errBackupVersionMismatch',
+      worker_timeout: 'errWorkerTimeout',
+      syntax_failed: 'errSyntaxFailed',
+      electron_read_failed: 'errElectronReadFailed',
+      post_rename_mismatch: 'errPostRenameMismatch',
+      post_rename_rolled_back: 'errPostRenameRolledBack',
+      revert_mismatch: 'errRevertMismatch',
+      archive_mismatch: 'errArchiveMismatch',
+    }
+
+    const ANCHOR_KEY_MAP = {
+      electronImport: 'anchorElectronImport',
+      createWindow: 'anchorCreateWindow',
+      browserWindow: 'anchorBrowserWindow',
+      dimensions: 'anchorDimensions',
+      returnWindow: 'anchorReturnWindow',
+    }
+
+    const ACTION_CODE_MAP = {
+      apply_not_found: 'actApplyNotFound',
+      apply_already_adopted: 'actApplyAlreadyAdopted',
+      apply_already: 'actApplyAlready',
+      apply_ok: 'actApplyOk',
+      upgrade_ok: 'actUpgradeOk',
+      reset_geometry_ok: 'actResetGeometryOk',
+      reset_geometry_empty: 'actResetGeometryEmpty',
+      reset_geometry_failed: 'actResetGeometryFailed',
+      revert_not_found: 'actRevertNotFound',
+      revert_already_official: 'actRevertAlreadyOfficial',
+      revert_version_mismatch: 'actRevertVersionMismatch',
+      revert_baseline_mismatch: 'actRevertBaselineMismatch',
+      revert_ok: 'actRevertOk',
+      guard_outside_bundle: 'actGuardOutside',
+      guard_wrong_bundle: 'actGuardWrong',
+    }
+
     function formatPatchError(errorCode, errorParams, fallbackError, t) {
-      const codeMap = {
-        already_patched: 'errAlreadyPatched',
-        no_disk_space: 'errNoDiskSpace',
-        no_write_permission: 'errNoWritePermission',
-        no_backup: 'errNoBackup',
-        backup_has_patch: 'errBackupHasPatch',
-        backup_version_mismatch: 'errBackupVersionMismatch',
-        worker_timeout: 'errWorkerTimeout',
-        syntax_failed: 'errSyntaxFailed',
-        electron_read_failed: 'errElectronReadFailed',
-        post_rename_mismatch: 'errPostRenameMismatch',
-        post_rename_rolled_back: 'errPostRenameRolledBack',
-        revert_mismatch: 'errRevertMismatch',
-        archive_mismatch: 'errArchiveMismatch',
-      }
-      const key = typeof errorCode === 'string' ? codeMap[errorCode] : undefined
+      const key = typeof errorCode === 'string' ? ERROR_CODE_MAP[errorCode] : undefined
       if (key === undefined) return fallbackError || ''
       return fmt(t(key), errorParams ?? {})
     }
 
     function formatUnpatchableNotes(missingAnchorKeys, regionCount, mainHash, fallbackNotes, t) {
-      const anchorKeyMap = {
-        electronImport: 'anchorElectronImport',
-        createWindow: 'anchorCreateWindow',
-        browserWindow: 'anchorBrowserWindow',
-        dimensions: 'anchorDimensions',
-        returnWindow: 'anchorReturnWindow',
-      }
       if (Array.isArray(missingAnchorKeys) && missingAnchorKeys.length > 0) {
-        const anchors = missingAnchorKeys.map(k => (anchorKeyMap[k] ? t(anchorKeyMap[k]) : k)).join(t('anchorSep'))
+        const anchors = missingAnchorKeys.map(k => (ANCHOR_KEY_MAP[k] ? t(ANCHOR_KEY_MAP[k]) : k)).join(t('anchorSep'))
         return fmt(t('unpatchableMissingAnchors'), { anchors, mainHash: mainHash ?? '' })
       }
       if (typeof regionCount === 'number' && regionCount > 1) {
@@ -391,24 +411,7 @@ window.__ModuleLoader__.load({
         const errorText = formatPatchError(params.errorCode, params.errorParams, params.error, t)
         return fmt(t(action.code === 'apply_failed' ? 'actApplyFailed' : 'actRevertFailed'), { error: errorText })
       }
-      const map = {
-        apply_not_found: 'actApplyNotFound',
-        apply_already_adopted: 'actApplyAlreadyAdopted',
-        apply_already: 'actApplyAlready',
-        apply_ok: 'actApplyOk',
-        upgrade_ok: 'actUpgradeOk',
-        reset_geometry_ok: 'actResetGeometryOk',
-        reset_geometry_empty: 'actResetGeometryEmpty',
-        reset_geometry_failed: 'actResetGeometryFailed',
-        revert_not_found: 'actRevertNotFound',
-        revert_already_official: 'actRevertAlreadyOfficial',
-        revert_version_mismatch: 'actRevertVersionMismatch',
-        revert_baseline_mismatch: 'actRevertBaselineMismatch',
-        revert_ok: 'actRevertOk',
-        guard_outside_bundle: 'actGuardOutside',
-        guard_wrong_bundle: 'actGuardWrong',
-      }
-      const key = map[action.code]
+      const key = ACTION_CODE_MAP[action.code]
       if (key === undefined) return fallbackMessage || ''
       return fmt(t(key), {
         ...params,
@@ -500,27 +503,18 @@ window.__ModuleLoader__.load({
       const status = baseStatus.length <= 240 ? baseStatus : `${baseStatus.slice(0, 239)}…`
 
       const parts = []
-      if (data.saved) {
-        const pos = data.saved.x !== null && data.saved.y !== null ? ` @ (${data.saved.x}, ${data.saved.y})` : ''
-        parts.push(`${t('detailSaved')} ${data.saved.width}×${data.saved.height}${pos}`)
-        if (data.saved.maximized) parts.push(t('detailMaximized'))
-        if (typeof data.saved.atMs === 'number') {
-          parts.push(`${t('detailSavedAt')} ${new Date(data.saved.atMs).toLocaleString(t('dateLocale'))}`)
-        }
-      }
-      if (typeof data.lastRestore === 'string' && data.lastRestore !== '') {
-        parts.push(`${t('detailLastRestore')} ${formatIsoTime(data.lastRestore.split(' ')[0], t('dateLocale'))}`)
-      }
-      parts.push(fmt(t('detailRegions'), { count: data.regionCount ?? 0 }))
-      parts.push(`${t('detailBackupLabel')} ${formatBackup(data.backup, t)}`)
-
       const rows = []
       if (data.saved) {
         const pos = data.saved.x !== null && data.saved.y !== null ? ` @ (${data.saved.x}, ${data.saved.y})` : ''
         const maxTag = data.saved.maximized ? ` (${t('detailMaximized')})` : ''
-        rows.push({ key: t('rowSavedSize'), value: `${data.saved.width}×${data.saved.height}${pos}${maxTag}` })
+        const savedText = `${data.saved.width}×${data.saved.height}${pos}`
+        parts.push(`${t('detailSaved')} ${savedText}`)
+        if (data.saved.maximized) parts.push(t('detailMaximized'))
+        rows.push({ key: t('rowSavedSize'), value: `${savedText}${maxTag}` })
         if (typeof data.saved.atMs === 'number') {
-          rows.push({ key: t('rowSavedAt'), value: new Date(data.saved.atMs).toLocaleString(t('dateLocale')) })
+          const savedAtText = new Date(data.saved.atMs).toLocaleString(t('dateLocale'))
+          parts.push(`${t('detailSavedAt')} ${savedAtText}`)
+          rows.push({ key: t('rowSavedAt'), value: savedAtText })
         }
       }
       if (Array.isArray(data.profiles) && data.profiles.length > 0) {
@@ -533,7 +527,9 @@ window.__ModuleLoader__.load({
         rows.push({ key: t('rowProfiles'), value: fmt(t('rowProfilesValue'), { count: data.profileCount }) })
       }
       if (typeof data.lastRestore === 'string' && data.lastRestore !== '') {
-        rows.push({ key: t('rowLastRestore'), value: formatIsoTime(data.lastRestore.split(' ')[0], t('dateLocale')) })
+        const lastRestoreText = formatIsoTime(data.lastRestore.split(' ')[0], t('dateLocale'))
+        parts.push(`${t('detailLastRestore')} ${lastRestoreText}`)
+        rows.push({ key: t('rowLastRestore'), value: lastRestoreText })
       }
       if (typeof data.latestPatchVersion === 'number') {
         const pv = data.installedPatchVersion > 0
@@ -541,7 +537,10 @@ window.__ModuleLoader__.load({
           : fmt(t('rowPatchNone'), { latest: data.latestPatchVersion })
         rows.push({ key: t('rowPatchVersion'), value: pv })
       }
-      rows.push({ key: t('rowBackup'), value: formatBackup(data.backup, t) })
+      const backupText = formatBackup(data.backup, t)
+      parts.push(fmt(t('detailRegions'), { count: data.regionCount ?? 0 }))
+      parts.push(`${t('detailBackupLabel')} ${backupText}`)
+      rows.push({ key: t('rowBackup'), value: backupText })
 
       return { status, outcome, details: parts.join(' · '), data, badge, rows }
     }
@@ -622,6 +621,7 @@ window.__ModuleLoader__.load({
       const mountedRef = useRef(true)
       const activeOpRef = useRef(null)
       const wakeWaiterRef = useRef(null)
+      const copiedTimerRef = useRef(null)
 
       const setOp = next => {
         activeOpRef.current = next
@@ -633,6 +633,10 @@ window.__ModuleLoader__.load({
         const wake = wakeWaiterRef.current
         wakeWaiterRef.current = null
         wake?.()
+        if (copiedTimerRef.current !== null) {
+          clearTimeout(copiedTimerRef.current)
+          copiedTimerRef.current = null
+        }
       }, [])
 
       const load = useCallback(
@@ -800,7 +804,11 @@ window.__ModuleLoader__.load({
           if (mountedRef.current) {
             setError(null)
             setCopied(true)
-            setTimeout(() => { if (mountedRef.current) setCopied(false) }, 2000)
+            if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current)
+            copiedTimerRef.current = setTimeout(() => {
+              copiedTimerRef.current = null
+              if (mountedRef.current) setCopied(false)
+            }, 2000)
           }
         } catch (caught) {
           if (mountedRef.current) setError(fmt(t('errCopyFailed'), { error: caught?.message ?? String(caught) }))

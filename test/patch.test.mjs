@@ -25,7 +25,18 @@ import {
   upgradeArchive,
 } from '../lib/patch.js'
 import { detectDefaults } from '../lib/source-patch.js'
-import { cloneHeaderPath, findEntry, headersEqualExcept, readAsarEntry, readAsarHeader, withPlainFs } from '../lib/asar.js'
+import {
+  cloneHeaderPath,
+  fileStatFingerprint,
+  findEntry,
+  findEntrySpanFast,
+  headersEqualExcept,
+  rawHeadersEqualExcept,
+  readAsarEntry,
+  readAsarHeader,
+  readEntriesFast,
+  withPlainFs,
+} from '../lib/asar.js'
 import { backupVersionFor } from '../lib/status.js'
 import { MARKER, PATCH_VERSION } from '../lib/region.js'
 
@@ -399,6 +410,82 @@ function createWindow() {
   assert.equal(findEntry(secondLayout.header, '/lib/bbb.js')?.size, 4, 'cached layout reflects new entries')
   assert.equal(findEntry(secondLayout.header, '/lib/aaa.js'), undefined, 'cached layout drops old entries')
   pass('header cache reuse & invalidation')
+
+  // 16. readEntriesFast & findEntrySpanFast reject nested decoys and fall back outside tail 64 KB
+  const decoyApp = fixture(PRISTINE_MAIN, 'decoy', {
+    files: {
+      '/node_modules/fake/package.json': JSON.stringify({ name: 'decoy', version: '9.9.9' }),
+      '/node_modules/fake/lib/main.js': '// decoy main\n',
+      '/package.json': packageJson,
+      '/lib/main.js': PRISTINE_MAIN,
+      '/lib/preload-app.cjs': '// preload\n',
+    },
+  })
+  const decoyEntries = readEntriesFast(decoyApp.asar, ['/package.json', '/lib/main.js'])
+  assert.equal(decoyEntries.get('/package.json').toString('utf8'), packageJson, 'decoy node_modules/fake/package.json ignored')
+  assert.equal(decoyEntries.get('/lib/main.js').toString('utf8'), PRISTINE_MAIN, 'decoy node_modules/fake/lib/main.js ignored')
+  const decoySpan = findEntrySpanFast(decoyApp.asar, '/lib/main.js')
+  assert.ok(decoySpan !== null && decoySpan.node.size === Buffer.byteLength(PRISTINE_MAIN))
+
+  // Build an archive whose header exceeds 70 KB with /lib/main.js BEFORE the trailing 64 KB
+  const bigFiles = {
+    '/package.json': packageJson,
+    '/lib/main.js': PRISTINE_MAIN,
+  }
+  for (let i = 0; i < 1600; i += 1) {
+    bigFiles[`/assets/filler-${String(i).padStart(4, '0')}.txt`] = 'x'
+  }
+  const bigAsar = path.join(root, 'big-header.asar')
+  buildArchive(bigAsar, bigFiles)
+  assert.ok(readAsarHeader(bigAsar).jsonLength > 70 * 1024, 'synthetic header exceeds 64 KB tail window')
+  assert.equal(findEntrySpanFast(bigAsar, '/lib/main.js'), null, 'entry outside tail window returns null')
+  const bigFallback = readEntriesFast(bigAsar, ['/package.json', '/lib/main.js'])
+  assert.equal(bigFallback.get('/lib/main.js').toString('utf8'), PRISTINE_MAIN, 'readEntriesFast falls back cleanly')
+  pass('readEntriesFast decoy safety & fallback')
+
+  // 17. checkSyntax fast in-process path catches errors & falls back cleanly on export default/const
+  assert.equal(checkSyntax('export default 1;\nexport const x = 2;\n', scratch).ok, true, 'fallback handles export default/const')
+  assert.equal(checkSyntax('const a = 1; const a = 2;\n', scratch).ok, false, 'catches duplicate const')
+  assert.equal(checkSyntax('function broken( { return 1; }\n', scratch).ok, false, 'catches bad token/brace')
+  assert.equal(checkSyntax('import { a } from "x";\nconst a = 1;\n', scratch).ok, false, 'catches duplicate import binding')
+  pass('checkSyntax fast path & ESM fallback')
+
+  // 18. isBaselineFor receipt fast path & invalidation on external mutation
+  const receiptApp = fixture(PRISTINE_MAIN, 'receipt', {
+    integrity: true,
+    files: {
+      '/package.json': packageJson,
+      '/lib/main.js': PRISTINE_MAIN,
+      '/lib/preload-app.cjs': '// preload\n',
+    },
+  })
+  prepareBackup({ asarPath: receiptApp.asar, backupPath: receiptApp.backup, version: '0.0.0', previousVersion: null })
+  const receiptSizes = installIntoArchive({ asarPath: receiptApp.asar, backupPath: receiptApp.backup, tempDirectory: scratch })
+  assert.equal(typeof receiptSizes.liveFingerprint, 'string')
+  assert.equal(typeof receiptSizes.backupFingerprint, 'string')
+  const receipt = { backup: receiptSizes.backupFingerprint, live: receiptSizes.liveFingerprint }
+  assert.equal(isBaselineFor(receiptApp.backup, receiptApp.asar, { receipt }), true, 'matching receipt passes fast path')
+
+  const rSpan = findEntrySpanFast(receiptApp.backup, '/lib/main.js')
+  assert.ok(rSpan !== null)
+  assert.equal(
+    rawHeadersEqualExcept(receiptApp.backup, receiptApp.asar, rSpan.span, rSpan.jsonLength),
+    true,
+    'surgical patch preserves raw header outside /lib/main.js',
+  )
+
+  // Tamper one payload byte in preload-app.cjs inside live archive while passing stale receipt
+  const tamperedLayout = readAsarHeader(receiptApp.asar)
+  const preloadEntry = findEntry(tamperedLayout.header, '/lib/preload-app.cjs')
+  withPlainFs(() => {
+    const fd = fs.openSync(receiptApp.asar, 'r+')
+    const buf = Buffer.from('X')
+    fs.writeSync(fd, buf, 0, 1, tamperedLayout.dataOffset + preloadEntry.offset)
+    fs.closeSync(fd)
+  })
+  assert.notEqual(fileStatFingerprint(receiptApp.asar), receipt.live, 'tampering invalidates stat fingerprint')
+  assert.equal(isBaselineFor(receiptApp.backup, receiptApp.asar, { receipt }), false, 'stale receipt falls back and detects tamper')
+  pass('surgical patch, raw header verify & receipt invalidation')
 
   console.log(`ok: ${checks} engine checks passed (${process.versions.electron === undefined ? 'node reader' : 'electron reader'})`)
 } finally {

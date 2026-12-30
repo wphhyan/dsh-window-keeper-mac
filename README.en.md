@@ -21,7 +21,7 @@ So this plugin does the only thing that works without system permissions: it kee
 - **Detect**: after a DSH upgrade replaces `app.asar`, the settings status line says the patch is gone (and from which version it disappeared).
 - **Re-apply**: in **Settings → Window memory**, click **Re-enable** (or toggle `reapplyNow`). The patch is rebuilt from the live `lib/main.js` inside a dedicated Worker Thread (keeping the DSH host event loop responsive), verified, installed, and the status says a restart is needed; you can also toggle **Auto re-apply after upgrade** (`autoReapply`) right on the page (also smoothly auto-upgrades older patches when a matching backup exists). Top-level `width` and `height` inside `BrowserWindow` options are matched independently of property order.
 - **Multi-display profiles**: remembers independent window geometry per connected display topology (up to 8 layouts kept and shown in the Settings UI, minimum recorded size `520×600`; e.g. laptop-only vs. docked external monitor), clamps oversized restored bounds to the target display `workArea` when switching to an unrecorded smaller display, and falls back cleanly to legacy single-profile files.
-- **Smooth patch upgrades**: detects installed patch version (e.g. v1/v2/v3 → v4) and upgrades directly from the pristine backup in one atomic swap via the **Update patch** button.
+- **Smooth patch upgrades**: detects installed patch version (e.g. v1/v2/v3/v4 → v5) and upgrades directly from the pristine backup in one atomic swap via the **Update patch** button.
 - **Enhanced Settings UI**: semantic status badge (green/yellow/red), structured detail rows (including **Saved at** and local-time **Last restore**), dedicated DSH 0.3 settings sidebar icon, host-backed **Refresh** (`refreshNow`), one-click **Clear saved size** (`resetGeometryNow`), and **Copy diagnostics** (includes `pluginVersion`, redacts `/Users/<name>` to `~`, and surfaces clipboard errors), with automatic Simplified Chinese / English localization.
 - **Verify**: the rebuilt archive is read back with **Electron's own asar reader** (not the plugin's parser), and after the rename its SHA-256 is compared with the staged file, rolling back automatically from backup if the post-rename digest ever mismatches.
 - **Revert**: `revertNow` (or **Restore official bundle**), or the `window_keeper` tool with `action: "revert"`, restores the pristine `app.asar` this plugin saved. Restores are refused when the backup no longer matches the running version.
@@ -38,7 +38,7 @@ dsh plugin --profile desktop add dsh-window-keeper-mac
 dsh plugin --profile desktop add github:wphhyan/dsh-window-keeper-mac
 ```
 
-The desktop app also accepts a local directory through **Plugins → Add plugin**. After upgrading to `1.2.0` from patch v3 or earlier, open **Settings → Window memory**, click **Update patch** to upgrade smoothly to v4, and restart with `⌘Q`.
+The desktop app also accepts a local directory through **Plugins → Add plugin**. After upgrading to `1.3.0` from patch v4 or earlier, open **Settings → Window memory**, click **Update patch** to upgrade smoothly to v5, and restart with `⌘Q`. Verified on DSH `0.4.0-rc.2`.
 
 ## Settings
 

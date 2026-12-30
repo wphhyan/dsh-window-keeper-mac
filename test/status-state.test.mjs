@@ -54,10 +54,19 @@ try {
   assert.equal(initial.version, 1)
   assert.equal(initial.lastAction, null)
 
-  writeState({ appliedVersion: '0.3.0-rc.1', lastAction: { code: 'apply_ok', params: { version: '0.3.0-rc.1' } } })
+  writeState({
+    appliedVersion: '0.3.0-rc.1',
+    baselineReceipt: { backup: '100:1:1:1:1', live: '120:2:2:2:1' },
+    lastAction: { code: 'apply_ok', params: { version: '0.3.0-rc.1' } },
+  })
   const loaded = readState()
   assert.equal(loaded.appliedVersion, '0.3.0-rc.1')
+  assert.deepEqual(loaded.baselineReceipt, { backup: '100:1:1:1:1', live: '120:2:2:2:1' })
   assert.deepEqual(loaded.lastAction, { code: 'apply_ok', params: { version: '0.3.0-rc.1' } })
+
+  // External rewrite invalidates stat-keyed cache
+  fs.writeFileSync(statePath(), JSON.stringify({ version: 1, appliedVersion: '0.4.0-rc.2' }))
+  assert.equal(readState().appliedVersion, '0.4.0-rc.2', 'external write invalidates readState cache')
 
   fs.writeFileSync(statePath(), '{corrupt json')
   assert.equal(readState().appliedVersion, null, 'corrupt state.json falls back cleanly')

@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.3.0] - 2026-12-30
+
+### 性能优化
+
+- **尾部 64 KB 零解析快速查表（`lib/asar.js`）**：新增 `findEntrySpanFast`、`readEntriesFast` 与 `rawHeadersEqualExcept`，基于 RFC 8259 字符串转义感知扫描与 EOF 括号深度校验（防 `node_modules` 同名条目误命中），免除 6.18 MB header 的整树 `JSON.parse`；未命中尾部窗口时自动无缝回退完整解析。
+- **Header 原地外科手术替换与原始 Buffer 校验（`lib/archive-ops.js`）**：APFS CoW 克隆后，仅在原 `/lib/main.js` 条目字节区间（约 244 B）内原位覆盖并用 `0x20` 补齐，保留 16 字节 pickle 封装不变，写放大降低逾万倍；`verifyArchive` 改为 C++ `Buffer.equals` 字节比对（免除 5 万节点递归对比），超出原区间或非 APFS 时自动回退完整序列化。
+- **进程内 V8 `vm.Script` 语法校验（`lib/archive-ops.js`）**：`checkSyntax` 优先将顶层静态 `import`/`export {}`/`import.meta` 等行号映射后交给进程内 V8 编译校验（暖态 ~2 ms，告别每次拉起 Electron 子进程的 ~69 ms）；遇异常自动回退 `spawnSync(Electron, ['--check'])` 确保诊断准确与零误杀。
+- **分层 `isBaselineFor` 内核级指纹凭据（`lib/archive-ops.js` / `lib/controller.js` / `lib/state.js`）**：先做原始 header 字节快速失配；写盘验签后在 `state.json` 记录双端 `stat` 指纹凭据（`baselineReceipt`），双端未被外部触碰时跳过重复读取 476 MB 正文；任一文件被修改即自动失效并回退全量逐字节比对。
+- **主进程注入补丁 v5 运行时瘦身（`lib/region.js`）**：`readWindowState` 命中多屏 profile 时消除重复的 `restoreWindowBounds` 调用；`writeWindowState` 增加内存 `windowStateProfilesCache`，拖拽/缩放窗口期间零同步读盘（`.reset` 触发时同步清理）。
+- **其余 I/O 与缓存收口**：`state.js` `readState()` 增加基于 `stat` 指纹的内存缓存；`writePatchedArchive` 在 `sameFile` 成立时跳过重复回读；`_tryRollbackFromBackup` 改用 APFS CoW 克隆。
+
+### 冗余与死代码清理
+
+- 移除未使用的 `readAsarEntry` 导入与 `readAsarJson` 导出，将未对外使用的 `verifyArchive` / `verifyWithElectronReader` 收敛为内部函数。
+- 抽取 `walkEntryNode`（`lib/asar.js`）、`extractBrowserWindowDims`（`lib/source-patch.js`）、`guardRefusal` / `actionError`（`lib/controller.js`）消除重复逻辑。
+- `client.js` 将 `ERROR_CODE_MAP` / `ANCHOR_KEY_MAP` / `ACTION_CODE_MAP` 提升为模块常量，合并 `renderLocalized` 中的重复格式化计算，并修复快速连点「复制诊断」时的定时器清理竞态。
+
+### 兼容性验证
+
+- 已完成 **DSH `0.4.0-rc.2`**（Electron `44.11.5` / Node `24.22.3`）真实安装包全链路兼容性验证与毫秒级基准测试，保持 `>=0.2.2-rc.1 <0.5.0` 范围不变。
+
+### 说明
+
+- 本版包含主进程补丁 **`v5`** 升级：已有 `v4` 及更早补丁的用户更新插件后，前往 **设置 → 窗口记忆** 点击 **「更新补丁」**（或开启 `autoReapply`）并按 **`⌘Q`** 重启即可生效。
+
 ## [1.2.0] - 2026-12-27
 
 ### 新增与优化

@@ -27,12 +27,18 @@ export {
 
 fs.writeFileSync(moduleFile, harnessSource, 'utf8')
 
+let displayCalls = 0
 let displays = [
   { bounds: { x: 0, y: 0, width: 2560, height: 1440 }, workArea: { x: 0, y: 37, width: 2560, height: 1403 } },
 ]
 const mockApp = new EventEmitter()
 globalThis.__wkRegionMocks = {
-  screen: { getAllDisplays: () => displays },
+  screen: {
+    getAllDisplays: () => {
+      displayCalls += 1
+      return displays
+    },
+  },
   app: mockApp,
 }
 
@@ -194,8 +200,8 @@ try {
   resetWin.emit('closed')
   pass()
 
-  // 7. Patch v4 clamps oversized restored bounds to target display workArea (big -> small display switch)
-  assert.equal(PATCH_VERSION, 4, 'PATCH_VERSION bumped to 4')
+  // 7. Patch v5 clamps oversized restored bounds to target display workArea (big -> small display switch)
+  assert.equal(PATCH_VERSION, 5, 'PATCH_VERSION bumped to 5')
   const smallLaptop = [{ bounds: { x: 0, y: 0, width: 1440, height: 900 }, workArea: { x: 0, y: 25, width: 1440, height: 875 } }]
   displays = smallLaptop
   assert.deepEqual(
@@ -213,6 +219,31 @@ try {
     { x: 100, y: 50, width: 1200, height: 800 },
     'bounds that already fit inside target workArea are preserved verbatim',
   )
+  pass()
+
+  // 8. Patch v5 avoids duplicate restoreWindowBounds call & caches profiles across writes
+  const perfFile = path.join(userData, 'desktop', 'perf-v5-state.json')
+  displays = laptopOnly
+  writeWindowState(perfFile, { bounds: { x: 100, y: 80, width: 1200, height: 800 }, maximized: false })
+  displayCalls = 0
+  const perfRestored = readWindowState(perfFile)
+  assert.deepEqual(perfRestored, { x: 100, y: 80, width: 1200, height: 800, maximized: false })
+  // 1 call for windowStateDisplayKey() + 1 call for restoreWindowBounds(profile.bounds) = 2 total (was 3 in v4!)
+  assert.equal(displayCalls, 2, 'readWindowState invokes getAllDisplays only once for bounds restoration')
+
+  // Overwrite file externally; profilesCache should keep previous known profile on subsequent write until reset
+  displays = docked4k
+  writeWindowState(perfFile, { bounds: { x: 1700, y: 120, width: 2200, height: 1400 }, maximized: true })
+  const perfDoc = JSON.parse(fs.readFileSync(perfFile, 'utf8'))
+  assert.equal(Object.keys(perfDoc.profiles).length, 2, 'profilesCache preserved prior profile without re-reading disk')
+
+  // Reset clears profilesCache cleanly
+  fs.writeFileSync(`${perfFile}${RESET_MARKER_SUFFIX}`, '2026-12-30T00:00:00.000Z\n')
+  assert.equal(readWindowState(perfFile), undefined)
+  displays = laptopOnly
+  writeWindowState(perfFile, { bounds: { x: 50, y: 50, width: 1100, height: 700 }, maximized: false })
+  const postResetDoc = JSON.parse(fs.readFileSync(perfFile, 'utf8'))
+  assert.equal(Object.keys(postResetDoc.profiles).length, 1, 'reset invalidated profilesCache cleanly')
   pass()
 
   console.log(`ok: ${checks} region behavior checks passed`)
